@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, File, Header, Response, UploadFile
 from fastapi.responses import FileResponse
@@ -393,10 +394,9 @@ def export_manifest(
     manifest = storage.build_export_manifest(
         project_id, include_stems=include_stems, take_id=take_id
     )
-    query = f"include_stems={str(include_stems).lower()}"
-    if take_id:
-        query += f"&take_id={take_id}"
-    manifest["export_url"] = f"/v1/projects/{project_id}/export?{query}"
+    query = {"take_id": manifest["take"]["id"]} if manifest["take"] is not None else {}
+    query["include_stems"] = str(include_stems).lower()
+    manifest["export_url"] = f"/v1/projects/{project_id}/export?{urlencode(query)}"
     return manifest
 
 

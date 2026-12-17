@@ -80,6 +80,27 @@ def test_an_explicit_take_is_exported_instead_of_the_active_one(client: TestClie
     assert zf.read("mix.wav") == expected
 
 
+def test_manifest_download_keeps_the_reviewed_take_after_active_changes(client: TestClient) -> None:
+    project_id, first = _project_with_take(client)
+    base = f"/v1/projects/{project_id}"
+    reviewed = client.get(f"{base}/export/manifest?include_stems=false").json()
+    assert reviewed["take"]["id"] == first
+
+    job = client.post(f"/api/projects/{project_id}/jobs", json={"action": "generate"}).json()
+    second = wait_for_job(client, job["id"])["take_id"]
+    assert second != first
+    keep = client.post(f"/api/projects/{project_id}/active_take", json={"take_id": second})
+    assert keep.status_code == 200
+
+    archive = _archive(client, reviewed["export_url"])
+    delivered = json.loads(archive.read("manifest.json"))
+    assert delivered["take"]["id"] == first
+    assert archive.read("mix.wav") == storage.take_audio_path(project_id, first).read_bytes()
+    assert {"role": "stem", "reason": "not requested"} in delivered["unavailable"]
+    current = json.loads(_archive(client, f"{base}/export").read("manifest.json"))
+    assert current["take"]["id"] == second
+
+
 def test_a_kept_take_without_audio_is_an_error_not_a_silent_gap(client: TestClient) -> None:
     project_id, take_id = _project_with_take(client)
     storage.take_audio_path(project_id, take_id).unlink()
