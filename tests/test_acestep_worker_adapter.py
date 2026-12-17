@@ -1605,6 +1605,33 @@ def test_api_mismatch_raises_worker_unavailable_not_a_crash(
         acestep_worker.run_job(job=job, plan=plan, take_id="t4", take_dir=tmp_path / "take4")
 
 
+def test_worker_refuses_partial_shards_before_loading(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = tmp_path / "checkpoints"
+    monkeypatch.setattr(acestep_worker.settings, "CHECKPOINTS_ROOT", root)
+    settings = acestep_worker.settings
+    for name in (*settings.DIT_CHECKPOINTS.values(), *settings.SHARED_CHECKPOINTS):
+        directory = root / name
+        directory.mkdir(parents=True)
+        (directory / "config.json").write_text("{}", encoding="utf-8")
+        if name != settings.DIT_CHECKPOINTS["quality"]:
+            (directory / "model.safetensors").write_bytes(b"x")
+    (root / "acestep-v15-xl-turbo" / "model.safetensors.index.json").write_text(
+        '{"weight_map":{"a":"model-00001-of-00002.safetensors",'
+        '"b":"model-00002-of-00002.safetensors"}}',
+        encoding="utf-8",
+    )
+    (root / "acestep-v15-xl-turbo" / "model-00001-of-00002.safetensors").write_bytes(b"x")
+
+    def should_not_import() -> None:
+        pytest.fail("model backend imported for an incomplete download")
+
+    monkeypatch.setattr(acestep_worker.loading, "_import_acestep", should_not_import)
+    with pytest.raises(acestep_worker.WorkerUnavailable, match="model files incomplete"):
+        acestep_worker.loading._ensure_loaded("quality")
+
+
 def test_initialize_worker_preloads_default_iterate_dit_and_lm(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

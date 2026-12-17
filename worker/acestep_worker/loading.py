@@ -331,9 +331,15 @@ def supports_dit_profile(dit_profile: str) -> tuple[bool, str | None]:
 
 def _ensure_loaded(dit_profile: str) -> tuple[Any, Any, Any]:
     """Swap the loaded DiT if needed. Caller holds _LOCK."""
+    swap = _STATE["dit_profile"] != dit_profile or _STATE["handler"] is None
+    if swap or _STATE["lm"] is None:
+        files = settings.profile_files(dit_profile)
+        if any(part["state"] == "incomplete" for part in files["parts"]):
+            raise WorkerUnavailable(files["reason"])
+
     AceStepHandler, _, _, LLMHandler, *_ = _import_acestep()
 
-    if _STATE["dit_profile"] != dit_profile or _STATE["handler"] is None:
+    if swap:
         # Unload the previous DiT before loading the next; never hold two
         # DiTs at once on a 16 GB card (SPEC.md sec 4.3). Move its modules
         # to CPU before dropping the reference, or the caching allocator

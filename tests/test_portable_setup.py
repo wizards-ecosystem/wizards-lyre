@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,7 +45,7 @@ def test_portable_setup_pins_ace_step_and_downloads_all_lyre_profiles() -> None:
         "acestep-v15-base",
         "acestep-v15-xl-turbo",
     ):
-        assert f"--model {model} --skip-main" in source
+        assert f"download_checkpoint {model}" in source
 
     help_result = subprocess.run(
         [str(LAUNCHER), "help"], capture_output=True, text=True, check=True
@@ -78,8 +79,10 @@ def test_release_bundle_install_skips_node_and_development_dependencies(tmp_path
     (bundle / ".venv" / "bin").mkdir(parents=True)
     (bundle / ".venv" / "bin" / "activate").write_text("", encoding="utf-8")
     python = bundle / ".venv" / "bin" / "python"
-    python.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
-    python.chmod(0o755)
+    python.symlink_to(sys.executable)
+    settings_file = Path("worker/acestep_worker/settings.py")
+    (bundle / settings_file).parent.mkdir(parents=True)
+    shutil.copy2(ROOT / settings_file, bundle / settings_file)
 
     tools = tmp_path / "tools"
     tools.mkdir()
@@ -124,22 +127,73 @@ def test_release_bundle_install_skips_node_and_development_dependencies(tmp_path
     assert "--no-install-project" in uv_commands
     assert "--extra dev" not in uv_commands
 
-    for model in ("acestep-v15-turbo", "acestep-v15-sft", "acestep-v15-base"):
-        model_file = bundle / "checkpoints" / model / "model.safetensors"
-        model_file.parent.mkdir(parents=True, exist_ok=True)
-        model_file.touch()
-    xl_index = bundle / "checkpoints" / "acestep-v15-xl-turbo" / "model.safetensors.index.json"
-    xl_index.parent.mkdir(parents=True)
-    xl_index.write_text("{}\n", encoding="ascii")
-    doctor = subprocess.run(
-        [launcher, "doctor"],
-        capture_output=True,
-        check=False,
-        text=True,
-        env={"PATH": f"{tools}:/usr/bin:/bin", "UV_LOG": str(uv_log)},
+    for model in (
+        "acestep-v15-turbo",
+        "acestep-v15-sft",
+        "acestep-v15-base",
+        "acestep-5Hz-lm-1.7B",
+        "Qwen3-Embedding-0.6B",
+        "vae",
+    ):
+        checkpoint = bundle / "checkpoints" / model
+        checkpoint.mkdir(parents=True)
+        (checkpoint / "config.json").write_text("{}", encoding="utf-8")
+        (checkpoint / "model.safetensors").write_bytes(b"x")
+    quality = bundle / "checkpoints" / "acestep-v15-xl-turbo"
+    quality.mkdir()
+    (quality / "config.json").write_text("{}", encoding="utf-8")
+    (quality / "model.safetensors.index.json").write_text(
+        '{"weight_map":{"a":"model-00001-of-00002.safetensors",'
+        '"b":"model-00002-of-00002.safetensors"}}',
+        encoding="utf-8",
     )
-    assert doctor.returncode == 0, doctor.stderr
-    assert "[ok]   quality model" in doctor.stdout
+    (quality / "model-00001-of-00002.safetensors").write_bytes(b"x")
+
+    def doctor() -> str:
+        result = subprocess.run(
+            [launcher, "doctor"],
+            capture_output=True,
+            check=False,
+            text=True,
+            env={"PATH": f"{tools}:/usr/bin:/bin", "UV_LOG": str(uv_log)},
+        )
+        assert result.returncode == 0, result.stderr
+        return result.stdout
+
+    incomplete = doctor()
+    assert "[warn] quality model: model files incomplete" in incomplete
+    assert "[ok]   quality model" not in incomplete
+
+    download_log = tmp_path / "download.log"
+    downloader = bundle / ".venv" / "bin" / "acestep-download"
+    downloader.write_text(
+        '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$DOWNLOAD_LOG"\n',
+        encoding="utf-8",
+    )
+    downloader.chmod(0o755)
+
+    def download(command: str) -> list[str]:
+        download_log.unlink(missing_ok=True)
+        result = subprocess.run(
+            [launcher, command],
+            capture_output=True,
+            check=False,
+            text=True,
+            env={"PATH": f"{tools}:/usr/bin:/bin", "DOWNLOAD_LOG": str(download_log)},
+        )
+        assert result.returncode == 0, result.stderr
+        return download_log.read_text(encoding="utf-8").splitlines()
+
+    commands = download("models")
+    assert [command for command in commands if "--force" in command] == [
+        f"--dir {bundle}/checkpoints --model acestep-v15-xl-turbo --skip-main --force"
+    ]
+    (quality / "model-00002-of-00002.safetensors").write_bytes(b"x")
+    assert "[ok]   quality model" in doctor()
+    assert all("--force" not in command for command in download("models"))
+
+    (bundle / "checkpoints" / "acestep-5Hz-lm-1.7B" / "model.safetensors").unlink()
+    assert download("models-core") == [f"--dir {bundle}/checkpoints --force"]
 
 
 def test_no_legacy_project_name_survives() -> None:

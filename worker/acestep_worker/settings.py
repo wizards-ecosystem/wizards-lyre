@@ -7,7 +7,11 @@ sec 4.1 maps onto one file. Readers inside the package go through this module
 
 from __future__ import annotations
 
+import json
 import os
+import re
+import stat
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -34,6 +38,7 @@ DIT_CHECKPOINTS = {
     "studio_ops": "acestep-v15-base",
 }
 DEFAULT_LM = "acestep-5Hz-lm-1.7B"
+SHARED_CHECKPOINTS = (DEFAULT_LM, "vae", "Qwen3-Embedding-0.6B")
 # SPEC.md sec 4.2: locked default LM backend. ACE-Step defaults
 # LLMHandler.initialize's `backend` to "vllm", which is not a reliable
 # native-Windows backend -- must be passed explicitly on every call.
@@ -100,7 +105,49 @@ PROFILE_INFO = {
 # What a checkpoint directory must hold before it is even worth trying to
 # load. Presence is not validation: only a successful load proves the files
 # are intact (SPEC.md sec 16.6).
-_WEIGHT_FILES = ("model.safetensors", "model.safetensors.index.json")
+_SHARD_SUFFIX = re.compile(r"-\d+-of-\d+\.safetensors$")
+_PROFILE_REPAIR = {
+    "iterate": "models-core",
+    "polish": "models-standard",
+    "quality": "models",
+    "studio_ops": "models-standard",
+}
+
+
+def _weight_present(path: Path) -> bool:
+    try:
+        info = path.stat()
+        return stat.S_ISREG(info.st_mode) and info.st_size > 0
+    except OSError:
+        return False
+
+
+def _complete_weight_index(index: Path) -> bool:
+    try:
+        document = json.loads(index.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    weights = document.get("weight_map") if isinstance(document, dict) else None
+    if not isinstance(weights, dict) or not weights:
+        return False
+    shards: set[str] = set()
+    for name in weights.values():
+        if not isinstance(name, str) or not name.endswith(".safetensors"):
+            return False
+        if any(separator in name for separator in ("/", "\\", ":", "\0")):
+            return False
+        shards.add(name)
+    return all(_weight_present(index.parent / name) for name in shards)
+
+
+def _has_checkpoint_weights(directory: Path) -> bool:
+    indices = list(directory.glob("*.safetensors.index.json"))
+    if indices:
+        return all(_complete_weight_index(index) for index in indices)
+    return any(
+        _weight_present(weight) and _SHARD_SUFFIX.search(weight.name) is None
+        for weight in directory.glob("*.safetensors")
+    )
 
 
 def checkpoint_status(name: str, root: Path | None = None) -> dict[str, Any]:
@@ -109,25 +156,22 @@ def checkpoint_status(name: str, root: Path | None = None) -> dict[str, Any]:
     directory = (root or CHECKPOINTS_ROOT) / name
     if not directory.is_dir():
         return {"name": name, "state": "missing", "path": str(directory)}
-    has_config = (directory / "config.json").is_file()
-    has_weights = any((directory / weight).is_file() for weight in _WEIGHT_FILES) or any(
-        directory.glob("*.safetensors")
-    )
-    state = "present" if has_config and has_weights else "incomplete"
+    complete = (directory / "config.json").is_file() and _has_checkpoint_weights(directory)
+    state = "present" if complete else "incomplete"
     return {"name": name, "state": state, "path": str(directory)}
 
 
 def profile_files(dit_profile: str, root: Path | None = None) -> dict[str, Any]:
-    """The worst state among everything a profile needs: its DiT, the 5 Hz
-    LM, and the shared VAE."""
-    parts = [
-        checkpoint_status(DIT_CHECKPOINTS[dit_profile], root),
-        checkpoint_status(DEFAULT_LM, root),
-        checkpoint_status("vae", root),
-    ]
+    names = (DIT_CHECKPOINTS[dit_profile], *SHARED_CHECKPOINTS)
+    parts = [checkpoint_status(name, root) for name in names]
     order = {"missing": 0, "incomplete": 1, "present": 2}
-    worst = min(parts, key=lambda part: order[part["state"]])
-    return {"state": worst["state"], "parts": parts}
+    state = min(parts, key=lambda part: order[part["state"]])["state"]
+    reason = None
+    if state != "present":
+        missing = ", ".join(part["name"] for part in parts if part["state"] != "present")
+        command = "models-core" if parts[0]["state"] == "present" else _PROFILE_REPAIR[dit_profile]
+        reason = f"model files {state}: {missing}. Repair with ./scripts/lyre {command}."
+    return {"state": state, "parts": parts, "reason": reason}
 
 
 TASK_TYPE_BY_ACTION = {
@@ -165,3 +209,22 @@ LORA_LEARNING_RATE = 1e-4
 LORA_TRAIN_EPOCHS = 10
 LORA_SAVE_EVERY_N_EPOCHS = 5
 LORA_GRADIENT_ACCUMULATION_STEPS = 4
+
+
+def _download_flags(model: str) -> str:
+    if model == "main":
+        names = (DIT_CHECKPOINTS["iterate"], *SHARED_CHECKPOINTS)
+    elif model in DIT_CHECKPOINTS.values():
+        names = (model,)
+    else:
+        raise ValueError(f"unknown checkpoint: {model}")
+    incomplete = any(checkpoint_status(name)["state"] == "incomplete" for name in names)
+    return "--force" if incomplete else ""
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 2:
+        print(_download_flags(sys.argv[1]))
+    else:
+        for profile in DIT_CHECKPOINTS:
+            print(f"{profile}|{profile_files(profile)['reason'] or ''}")

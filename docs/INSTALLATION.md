@@ -107,6 +107,12 @@ Check the result:
 ./scripts/lyre doctor
 ```
 
+Doctor checks that each required checkpoint has its configuration and weights.
+For sharded checkpoints, every shard listed in the index must be present and
+nonempty. If files are missing or incomplete, run the model setup command
+shown in the warning. It revisits incomplete downloads without deleting
+existing files.
+
 Warnings about models only disable the profiles they name. Missing system
 FFmpeg stops style-pack training; generation still writes `mix.wav`. Playback
 `mix.mp3` prefers `ffmpeg` on `PATH` and otherwise uses the `imageio-ffmpeg`

@@ -89,13 +89,9 @@ def profile_report(dit_profile: str, worker: dict[str, Any], rendered: set[str])
     capability = jobs.get_worker_capability(dit_profile)
     supported: bool | None = None if capability is None else capability[0]
     reason = None if capability is None else capability[1]
-    if files["state"] in ("missing", "incomplete"):
+    if problem := files.get("reason"):
         supported = False
-        missing = [part["name"] for part in files["parts"] if part["state"] != "present"]
-        reason = (
-            f"model files {files['state']}: {', '.join(missing)}. Download them with "
-            "./scripts/lyre setup (see docs/INSTALLATION.md)."
-        )
+        reason = problem
     return {
         "id": dit_profile,
         "label": info["label"],

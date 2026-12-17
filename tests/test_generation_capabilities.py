@@ -7,6 +7,7 @@ fields, and never touch lyrics.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,11 @@ from server import capabilities, jobs, storage
 from server.generation import presets
 from tests.helpers import wait_for_job
 from worker.acestep_worker import settings as worker_settings
+
+
+_SHARDS = ("model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors")
+_INDEX_NAME = "model.safetensors.index.json"
+_INDEX = json.dumps({"weight_map": dict(zip(("a", "b"), _SHARDS, strict=True))}).encode()
 
 
 def _profile(report: dict, profile: str) -> dict:
@@ -61,7 +67,19 @@ def test_a_stale_worker_reads_as_stopped(api_client: TestClient) -> None:
         ({"config.json": b"{}"}, "incomplete"),
         ({"model.safetensors": b"x"}, "incomplete"),
         ({"config.json": b"{}", "model.safetensors": b"x"}, "present"),
-        ({"config.json": b"{}", "model.safetensors.index.json": b"{}"}, "present"),
+        ({"config.json": b"{}", _INDEX_NAME: b"{}"}, "incomplete"),
+        ({"config.json": b"{}", _INDEX_NAME: b"malformed"}, "incomplete"),
+        ({"config.json": b"{}", _SHARDS[0]: b"x"}, "incomplete"),
+        ({"config.json": b"{}", _INDEX_NAME: _INDEX}, "incomplete"),
+        ({"config.json": b"{}", _INDEX_NAME: _INDEX, _SHARDS[0]: b"x"}, "incomplete"),
+        (
+            {"config.json": b"{}", _INDEX_NAME: _INDEX, _SHARDS[0]: b"x", _SHARDS[1]: b""},
+            "incomplete",
+        ),
+        (
+            {"config.json": b"{}", _INDEX_NAME: _INDEX, **dict.fromkeys(_SHARDS, b"x")},
+            "present",
+        ),
     ],
 )
 def test_checkpoint_files_are_reported_from_the_filesystem(
@@ -86,7 +104,37 @@ def test_missing_weights_make_a_profile_unsupported_with_a_reason(
     assert iterate["files"] == "missing"
     assert iterate["supported"] is False
     assert "acestep-v15-turbo" in iterate["reason"]
+    assert "./scripts/lyre models-core" in iterate["reason"]
     assert iterate["validated"] is False
+
+
+def test_missing_shard_overrides_a_workers_previous_ready_status(
+    api_client: TestClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("LYRE_WORKER", "acestep")
+    checkpoint_root = tmp_path / "checkpoints"
+    monkeypatch.setattr(worker_settings, "CHECKPOINTS_ROOT", checkpoint_root)
+    for name in worker_settings.SHARED_CHECKPOINTS:
+        directory = checkpoint_root / name
+        directory.mkdir(parents=True)
+        (directory / "config.json").write_text("{}", encoding="utf-8")
+        (directory / "model.safetensors").write_bytes(b"x")
+    quality = checkpoint_root / worker_settings.DIT_CHECKPOINTS["quality"]
+    quality.mkdir()
+    (quality / "config.json").write_text("{}", encoding="utf-8")
+    (quality / _INDEX_NAME).write_bytes(_INDEX)
+    (quality / _SHARDS[0]).write_bytes(b"x")
+    jobs.publish_worker_capability("quality", True, None)
+
+    report = _profile(api_client.get("/v1/capabilities").json(), "quality")
+    assert report["files"] == "incomplete"
+    assert report["supported"] is False
+    assert "./scripts/lyre models." in report["reason"]
+
+    (quality / _SHARDS[1]).write_bytes(b"x")
+    report = _profile(api_client.get("/v1/capabilities").json(), "quality")
+    assert report["files"] == "present"
+    assert report["supported"] is True
 
 
 def test_validated_means_a_job_on_that_profile_completed(client: TestClient) -> None:
