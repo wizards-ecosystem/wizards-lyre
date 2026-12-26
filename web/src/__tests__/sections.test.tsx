@@ -31,11 +31,22 @@ const regionHooks = vi.hoisted(() => ({
   regions: [] as FakeRegion[],
   addRegionCalls: [] as Record<string, unknown>[],
   dragSelectionOptions: null as Record<string, unknown> | null,
+  emitReady: null as ((duration: number) => void) | null,
+  duration: 0,
 }));
 
 vi.mock("wavesurfer.js", () => ({
   default: {
-    create: () => ({ on: () => {}, destroy: () => {} }),
+    create: () => {
+      regionHooks.duration = 0;
+      return {
+        on: (event: string, cb: (duration: number) => void) => {
+          if (event === "ready") regionHooks.emitReady = cb;
+        },
+        getDuration: () => regionHooks.duration,
+        destroy: () => {},
+      };
+    },
   },
 }));
 
@@ -84,6 +95,7 @@ beforeEach(() => {
   regionHooks.regions = [];
   regionHooks.addRegionCalls = [];
   regionHooks.dragSelectionOptions = null;
+  regionHooks.emitReady = null;
 });
 
 afterEach(() => {
@@ -91,6 +103,14 @@ afterEach(() => {
   app = undefined;
   cleanup();
 });
+
+async function finishLoading(duration: number): Promise<void> {
+  await waitFor(() => expect(regionHooks.emitReady).not.toBeNull());
+  act(() => {
+    regionHooks.duration = duration;
+    regionHooks.emitReady?.(duration);
+  });
+}
 
 function labelRegions(): FakeRegion[] {
   return regionHooks.regions.filter((r) => r.id.startsWith("section-label-"));
@@ -121,8 +141,11 @@ it("renders persisted sections as labeled regions that survive the repaint selec
   app = await renderOpenedProject({ takes: makeTakes(2), sections: SECTIONS });
 
   // Selecting a take mounts the waveform, which draws one labeled,
-  // non-editable region per persisted section.
+  // non-editable region per persisted section once the audio is ready.
   fireEvent.click(screen.getByRole("listitem", { name: /seed 1001/ }));
+  await waitFor(() => expect(regionHooks.dragSelectionOptions).not.toBeNull());
+  expect(regionHooks.addRegionCalls).toHaveLength(0);
+  await finishLoading(32);
   await waitFor(() => expect(regionHooks.addRegionCalls).toHaveLength(2));
   expect(regionHooks.addRegionCalls[0]).toMatchObject({
     id: "section-label-0",
@@ -160,6 +183,7 @@ it("renders persisted sections as labeled regions that survive the repaint selec
 it("re-renders waveform labels when sections are edited in the Plan pane", async () => {
   app = await renderOpenedProject({ takes: makeTakes(2), sections: SECTIONS });
   fireEvent.click(screen.getByRole("listitem", { name: /seed 1001/ }));
+  await finishLoading(32);
   await waitFor(() => expect(regionHooks.addRegionCalls).toHaveLength(2));
 
   // Adding a section in the Plan pane draws its label on the waveform.

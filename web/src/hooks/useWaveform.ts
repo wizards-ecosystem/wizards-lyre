@@ -133,14 +133,15 @@ export function useWaveform({
   // Renders plan.sections as labeled, non-editable regions on the waveform
   // (SPEC.md sec 7.2: sections are "region labels on the waveform") and
   // keeps them in sync with the Plan pane's section list -- editing, adding,
-  // or deleting a section there redraws its label here. addRegion is safe to
-  // call before the audio finishes decoding: the plugin defers positioning
-  // until ready. Declared after the mount effect above so that on a take
-  // switch effects run in order and the fresh RegionsPlugin already exists
-  // when labels are (re)drawn.
+  // or deleting a section there redraws its label here. addRegion clamps a
+  // region to the duration known when it is called, so labels wait until this
+  // instance has one: on the render that switches takes, waveformDuration is
+  // still the previous take's. Declared after the mount effect above so that
+  // on a take switch effects run in order and the fresh RegionsPlugin already
+  // exists when labels are (re)drawn.
   useEffect(() => {
     const regions = regionsPluginRef.current;
-    if (!regions) return;
+    if (!regions || !waveformDuration || !wavesurferRef.current?.getDuration()) return;
     // Copy before iterating: remove() mutates the plugin's region list.
     for (const existing of regions.getRegions().slice()) {
       if (existing.id.startsWith(SECTION_REGION_ID_PREFIX)) existing.remove();
@@ -161,7 +162,7 @@ export function useWaveform({
         resize: false,
       });
     }
-  }, [detail?.plan.sections, selectedTakeId]);
+  }, [detail?.plan.sections, selectedTakeId, waveformDuration]);
 
   function clearRegion() {
     // Remove only the repaint selection -- persisted section labels share

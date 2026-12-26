@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reloading a project no longer replaces notes or plan edits that are still
   being saved.
 - Deleting a project with a plan conflict no longer blocks opening another one.
+- Section labels sit over their sections as soon as a take loads, instead of
+  piling up at 0:00 until a section is edited.
 
 ### Security
 
