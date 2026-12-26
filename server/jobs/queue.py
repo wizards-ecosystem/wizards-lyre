@@ -635,7 +635,7 @@ def reclaim_stale_jobs(stale_after: float = STALE_AFTER_SEC) -> list[str]:
                 if row["action"] in GENERATE_SHAPED:
                     try:
                         take_id = committed_take_for_job(row["project_id"], row["id"])
-                    except (OSError, ValueError):
+                    except OSError:
                         continue
                     if take_id is not None:
                         committed.append(
@@ -658,7 +658,7 @@ def reclaim_stale_jobs(stale_after: float = STALE_AFTER_SEC) -> list[str]:
             reclaimed.append(row["id"])
         conn.commit()
     for project_id, job_id, token, take_id in committed:
-        if finish_committed_take(project_id, job_id, token, take_id):
+        if finish_committed_take(project_id, job_id, token, take_id) == take_id:
             reclaimed.append(job_id)
     return reclaimed
 

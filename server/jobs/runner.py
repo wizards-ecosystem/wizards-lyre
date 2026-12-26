@@ -268,28 +268,29 @@ def committed_take_for_job(project_id: str, job_id: str) -> str | None:
     """The playable take already committed for this logical job, if any. A
     retry that finds one finishes with it instead of publishing a second
     (SPEC.md sec 16.5)."""
-    try:
-        takes = storage.list_takes(project_id)
-    except storage.ProjectNotFound:
-        return None
-    for take in takes:
-        if take.get("job_id") != job_id or take.get("error") is not None:
-            continue
+    takes = storage.takes_dir(project_id)
+    for entry in takes.iterdir() if takes.is_dir() else ():
         try:
-            storage.take_audio_path(project_id, take["id"])
-        except storage.TakeNotFound:
+            take = storage.get_take(project_id, entry.name)
+            if take.get("job_id") != job_id or take.get("error") is not None:
+                continue
+            storage.take_audio_path(project_id, entry.name)
+        except (storage.TakeNotFound, ValueError):
             continue
-        return str(take["id"])
+        return entry.name
     return None
 
 
 def finish_committed_take(
     project_id: str, job_id: str, attempt_token: str | None, take_id: str
-) -> bool:
+) -> str | None:
     try:
-        return _commit_take(job_id, attempt_token, project_id, take_id) == take_id
-    except (JobFenced, OSError, sqlite3.Error):
-        return False
+        return _commit_take(job_id, attempt_token, project_id, take_id)
+    except JobFenced:
+        return None
+    except (OSError, sqlite3.Error) as exc:
+        print(f"job {job_id}: take {take_id} is saved; database completion pending: {exc}")
+        return None
 
 
 def _render_backend(take: dict) -> str | None:
@@ -441,7 +442,7 @@ def _run_generate_shaped_job(
     def _cancel() -> None:
         mark_cancelled(job_id, attempt_token=attempt_token)
 
-    def _conclude(outcome: str) -> None:
+    def _conclude(outcome: str | None) -> None:
         if outcome == "cancelled":
             _cancel()
         elif outcome == "project_deleted":
@@ -470,8 +471,7 @@ def _run_generate_shaped_job(
         # render nothing (SPEC.md sec 16.5).
         existing = committed_take_for_job(project_id, job_id)
         if existing is not None:
-            finalizing = True
-            _conclude(_commit_take(job_id, attempt_token, project_id, existing))
+            _conclude(finish_committed_take(project_id, job_id, attempt_token, existing))
             return
         worker_fn = _resolve_worker()
         creation_record = payload.get("creation")

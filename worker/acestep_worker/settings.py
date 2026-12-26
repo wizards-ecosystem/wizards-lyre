@@ -141,6 +141,8 @@ def _complete_weight_index(index: Path) -> bool:
 
 
 def _has_checkpoint_weights(directory: Path) -> bool:
+    if _weight_present(directory / "model.safetensors"):
+        return True
     indices = list(directory.glob("*.safetensors.index.json"))
     if indices:
         return all(_complete_weight_index(index) for index in indices)

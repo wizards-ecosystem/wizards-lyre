@@ -169,7 +169,10 @@ def create_backup(destination: Path) -> dict[str, Any]:
 
 
 def _verify(source: Path, record: dict[str, Any]) -> None:
+    projects = config.projects_dir()
     for entry in record["files"]:
+        if not (projects / entry["path"]).resolve().is_relative_to(projects):
+            raise BackupError(f"backup file {entry['path']} is outside the projects directory")
         path = source / "projects" / entry["path"]
         if not path.is_file() or artifacts.sha256_file(path) != entry["sha256"]:
             raise BackupError(f"backup file {entry['path']} is missing or changed")

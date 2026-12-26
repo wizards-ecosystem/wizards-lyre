@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from server import backup, jobs
+from server.generation import artifacts
 
 
 @pytest.mark.parametrize("member", ["api-keys.json", "lyre.db"])
@@ -39,3 +40,20 @@ def test_incomplete_backup_can_be_repaired_and_retried(
     backup.restore_backup(archive)
     assert json.loads((fresh / "demo/project.json").read_text())["title"] == "Keep this song"
     assert json.loads((fresh / "api-keys.json").read_text()) == {"keys": []}
+
+
+def test_restore_refuses_a_member_outside_projects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LYRE_PROJECTS_DIR", str(tmp_path / "fresh"))
+    monkeypatch.setenv("LYRE_DB_PATH", str(tmp_path / "fresh" / "lyre.db"))
+    monkeypatch.setattr(backup, "_writers_running", lambda: None)
+    archive = tmp_path / "downloads" / "backup"
+    (archive / "projects").mkdir(parents=True)
+    (archive.parent / "outside").write_text("x")
+    entry = {"path": "../../outside", "sha256": artifacts.sha256_file(archive.parent / "outside")}
+    (archive / "backup.json").write_text(
+        json.dumps({"schema": backup.BACKUP_SCHEMA, "files": [entry]})
+    )
+    with pytest.raises(backup.BackupError, match="outside the projects directory"):
+        backup.restore_backup(archive)

@@ -122,11 +122,17 @@ class ReclaimedDeliveryTest(unittest.TestCase):
     def test_unreadable_take_does_not_stop_other_queue_work(self):
         take = self.prepare(remote=True, publish=True)
         with patch.object(
-            storage, "list_takes", side_effect=PermissionError("temporarily unreadable")
+            storage, "get_take", side_effect=PermissionError("temporarily unreadable")
         ):
             self.assertEqual(jobs.reclaim_stale_jobs(stale_after=-1), [])
         self.assertEqual(jobs.get_job(self.job)["status"], "running")
         self.assertEqual(self.recover()["take_id"], take)
+
+    def test_truncated_take_does_not_leave_the_job_running(self):
+        self.prepare(remote=True, publish=False)
+        _, damaged = storage.allocate_take_dir(self.project)
+        (damaged / "meta.json").write_text('{"id":', encoding="utf-8")
+        self.assertEqual(self.recover()["status"], "error")
 
     def test_cancelled_attempt_is_not_revived(self):
         self.prepare(remote=True, publish=False)
