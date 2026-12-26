@@ -41,7 +41,7 @@ export function useWaveform({
 
   const waveformContainerRef = useRef<HTMLDivElement | null>(null);
   const wavesurferRef = useRef<WaveSurfer | null>(null);
-  const regionsPluginRef = useRef<RegionsPlugin | null>(null);
+  const regionsPluginRef = useRef<InstanceType<typeof RegionsPlugin> | null>(null);
 
   // A newly selected take has no region yet -- drop whatever was drawn for
   // the previous one instead of showing a stale start/end that no longer

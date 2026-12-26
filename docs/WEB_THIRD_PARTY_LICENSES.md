@@ -9,7 +9,7 @@ bundling and tree-shaking:
 | react | 19.3.1 | MIT |
 | react-dom | 19.3.1 | MIT |
 | scheduler | 0.28.0 | MIT |
-| wavesurfer.js | 7.12.11 | BSD-3-Clause |
+| wavesurfer.js | 8.1.2 | BSD-3-Clause |
 
 The versions are resolved by `web/package-lock.json`. The required copyright
 notices and license terms follow.
