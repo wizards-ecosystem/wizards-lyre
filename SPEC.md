@@ -1,6 +1,6 @@
 # The Wizard's Lyre: spec
 
-This file is the sole product spec. Implement it in phase order; the bounded completion in section 16 is the current work and the stopping rule. Do not invent extra engines or unofficial music APIs. Do not replace the studio workspace with a one-field generate page. The agent API in section 15 is in scope; it writes the same projects the studio edits.
+This file is the sole product spec. Implement it in phase order; the bounded completion in section 16 shipped in 0.3.0 and is the stopping rule. Do not invent extra engines or unofficial music APIs. Do not replace the studio workspace with a one-field generate page. The agent API in section 15 is in scope; it writes the same projects the studio edits.
 
 **Target hardware:** a 16 GB-class NVIDIA GPU (developed against an RTX 4070 Ti SUPER) on Linux/WSL2 or Windows.
 **User:** one local operator. The studio is the human interface. Section 15 lets that operator's own agents generate and iterate. No accounts, and no hosted deployment of Lyre itself (an opt-in Remote GPU for rendering is section 3.1).

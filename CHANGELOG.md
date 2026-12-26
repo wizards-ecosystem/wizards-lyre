@@ -11,6 +11,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Listening is the maintainer's own user testing instead of a release gate,
   and `scripts/listening_set.py` is gone (SPEC.md section 16.8).
+- A plan conflict shows both choices in a banner above the plan: replace the
+  saved plan with your draft, or discard the draft and load the saved plan.
+  The draft is dropped only after the saved plan has loaded.
+- Capabilities credit a profile only for a completed render on the configured
+  backend, so a mock render no longer reads as validated.
+
+### Fixed
+
+- A take that was saved just before its worker stopped finishes its job
+  instead of failing it or rendering again. The first take is selected before
+  its job reads as done.
+- Repeating a request with the same `submission_id` returns the original job
+  before the current plan, sources, or worker are checked again.
+- `doctor` and capabilities report a sharded checkpoint as missing when any
+  shard listed in its index is absent or empty.
+- Artifact links, downloads and exports skip empty or non-regular files
+  instead of offering them.
+- Backup stops when it cannot read the job database to confirm that writers
+  have stopped, and refuses a destination inside the projects directory.
+  Restore checks the saved API keys as well as the database.
+- Reloading a project no longer replaces notes or plan edits that are still
+  being saved.
+
+### Security
+
+- Updated `opentelemetry-api`, Vite, jsdom and other locked web development
+  packages that had published advisories.
 
 ## [0.3.0] - 2026-10-25
 
