@@ -60,7 +60,9 @@ release, and attests its archives.
 
 ## Dependencies and security
 
-- Dependabot version updates cover Python, npm, and GitHub Actions.
+- Dependabot version updates cover Python, npm, and GitHub Actions. They are
+  grouped, run monthly, and wait seven days after a release. They leave out the
+  ACE-Step overlay, because every change to it needs a GPU smoke test.
 - Dependabot alerts and security updates are enabled.
 - CodeQL covers Python and JavaScript/TypeScript.
 - Dependency review rejects moderate-or-higher findings on pull requests.

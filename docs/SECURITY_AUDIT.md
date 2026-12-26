@@ -24,7 +24,9 @@ its transitive advisories. ACE-Step's headless downloader and Python generation
 API remain installed.
 
 Every overlay change requires the worker signature conformance test and a real
-GPU smoke test. A release requires the full live-stack test.
+GPU smoke test. A release requires the full live-stack test. Dependabot's
+monthly version updates leave the overlay out for that reason, so check its
+pins for newer releases at each GPU session. Dependabot alerts still cover it.
 
 ## Reviewed exceptions
 
