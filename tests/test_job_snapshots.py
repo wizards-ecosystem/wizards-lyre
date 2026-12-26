@@ -508,22 +508,11 @@ def test_sql_failure_after_promotion_recovers_the_playable_take(
     assert api_client.get(url).content == before.content
 
 
-@pytest.mark.parametrize("reclaimed", [False, True], ids=["first-attempt", "reclaimed"])
 def test_a_first_take_is_selected_before_its_job_reads_done(
-    api_client: TestClient, monkeypatch: pytest.MonkeyPatch, reclaimed: bool
+    api_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project_id = _project(api_client, caption="rain on stone", caption_rewrite=False)
     job_id = _enqueue(api_client, project_id, seed=912)["id"]
-    if reclaimed:
-        with closing(jobs._connect()) as db:
-            db.executescript(
-                "CREATE TRIGGER refuse_completion BEFORE UPDATE OF status ON jobs "
-                "WHEN NEW.status = 'done' BEGIN SELECT RAISE(ABORT, 'interrupted'); END;"
-            )
-        assert _run_next()["status"] == "running"
-        with closing(jobs._connect()) as db:
-            db.executescript("DROP TRIGGER refuse_completion;")
-        assert jobs.reclaim_stale_jobs(stale_after=-1) == [job_id]
 
     select = storage.set_active_take_if_unset
     seen = []

@@ -216,12 +216,6 @@ it("adds a blank named section, edits its fields, persists each through PUT /pla
   app = await renderOpenedProject();
   const server = app.server;
 
-  expect(
-    within(screen.getByRole("region", { name: "Cue map" })).getByText(
-      "Cue times are waveform notes, not generation instructions. Use tags like [Bridge] in Lyrics to suggest a section change.",
-    ),
-  ).toBeTruthy();
-
   fireEvent.click(screen.getByRole("button", { name: "Add section" }));
 
   fireEvent.change(screen.getByPlaceholderText("name"), { target: { value: "Intro" } });

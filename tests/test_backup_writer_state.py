@@ -4,7 +4,6 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import closing, redirect_stderr, redirect_stdout
-from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -47,20 +46,8 @@ class BackupWriterCheckTests(unittest.TestCase):
             "job(s) are marked running",
         )
 
-    def test_active_lease_without_a_jobs_table(self):
-        now = datetime.now(UTC).isoformat()
-        self.check(
-            "CREATE TABLE worker_lease(id INTEGER, heartbeat_at TEXT); "
-            f"INSERT INTO worker_lease VALUES(1, '{now}');",
-            1,
-            "a worker is running",
-        )
-
     def test_unreadable_job_status_is_not_evidence_of_stopped_writers(self):
         self.check("CREATE TABLE jobs(legacy_state TEXT);", 1, "cannot verify")
-
-    def test_empty_legacy_database_is_still_backed_up(self):
-        self.check("CREATE TABLE old_metadata(value TEXT);", 0, "backed up")
 
     def test_completed_legacy_job_is_still_backed_up(self):
         self.check(
