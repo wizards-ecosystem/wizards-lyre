@@ -33,10 +33,6 @@ _REGISTRY: dict[str, Callable[[], Provisioner]] = {
 _CACHE: dict[str, Provisioner] = {}
 
 
-def available() -> tuple[str, ...]:
-    return tuple(_REGISTRY)
-
-
 def get_provisioner() -> Provisioner:
     name = os.environ.get("LYRE_REMOTE_GPU_PROVISIONER", "manual").strip().lower() or "manual"
     if name not in _REGISTRY:
