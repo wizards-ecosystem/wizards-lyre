@@ -11,6 +11,7 @@ import errno
 import inspect
 import os
 import shutil
+import sqlite3
 import sys
 import threading
 from contextlib import closing
@@ -21,7 +22,7 @@ from server import storage
 from server.generation import artifacts
 from server.generation import brief as creation
 from server.jobs import queue as job_queue
-from server.jobs.db import _connect, _now
+from server.jobs.db import _connect, _is_stale, _now
 from server.jobs.errors import JobCancelled, JobError, JobFenced
 from server.jobs.queue import (
     HEARTBEAT_INTERVAL_SEC,
@@ -45,6 +46,7 @@ from server.jobs.worker_registry import (
     publish_worker_status,
     resolve_worker_module,
 )
+from server.storage.locks import take_selection_lock
 from worker import mock_worker
 from worker.acestep_worker.settings import DEFAULT_LM
 
@@ -263,7 +265,7 @@ def _snapshot_plan(creation_record: dict[str, Any]) -> dict[str, Any]:
     return plan
 
 
-def committed_take_for_job(project_id: str, job_id: str) -> str | None:
+def _committed_take_meta(project_id: str, job_id: str) -> dict | None:
     """The take already committed for this logical job, if any. A retry
     that finds one finishes with it instead of publishing a second
     (SPEC.md sec 16.5)."""
@@ -273,8 +275,67 @@ def committed_take_for_job(project_id: str, job_id: str) -> str | None:
         return None
     for take in takes:
         if take.get("job_id") == job_id and take.get("error") is None:
-            return str(take["id"])
+            return take
     return None
+
+
+def committed_take_for_job(project_id: str, job_id: str) -> str | None:
+    take = _committed_take_meta(project_id, job_id)
+    return str(take["id"]) if take is not None else None
+
+
+def settle_final_attempt(
+    project_id: str, job_id: str, token: str | None, stale_after: float, error: str
+) -> bool:
+    """Reconcile local publication before declaring a stale render unrecoverable; never rerender."""
+    with storage.project_lifecycle_lock(project_id), take_selection_lock(project_id):
+        try:
+            take = _committed_take_meta(project_id, job_id)
+            if take is not None:
+                storage.take_audio_path(project_id, take["id"])
+        except storage.TakeNotFound:
+            take = None
+        except (OSError, ValueError):
+            return False
+
+        with closing(_connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute(
+                "SELECT heartbeat_at, updated_at, cancel_requested FROM jobs "
+                "WHERE id = ? AND status = 'running' AND attempt_token IS ?", (job_id, token),
+            ).fetchone()
+            if row is None or row["cancel_requested"] or not _is_stale(
+                row["heartbeat_at"] or row["updated_at"], stale_after
+            ):
+                return False
+            if take is None:
+                conn.execute(
+                    "UPDATE jobs SET status = 'error', error = ?, attempt_token = NULL, "
+                    "updated_at = ? WHERE id = ?", (error, _now(), job_id),
+                )
+                conn.commit()
+            else:
+                try:
+                    conn.execute(
+                        "UPDATE jobs SET status = 'done', take_id = ?, render_backend = ?, "
+                        "error = NULL, stage = 'writing_take', updated_at = ? WHERE id = ?",
+                        (take["id"], _render_backend(take), _now(), job_id),
+                    )
+                    conn.commit()
+                except sqlite3.Error:
+                    # A complete take is already durable. Leave the row for the next poll.
+                    conn.rollback()
+                    return False
+        if take is not None:
+            _select_committed_take(project_id, take["id"])
+        return True
+
+
+def _render_backend(take: dict) -> str | None:
+    provenance = take.get("provenance")
+    model = provenance.get("model") if isinstance(provenance, dict) else None
+    backend = model.get("backend") if isinstance(model, dict) else None
+    return backend if backend in ("acestep", "remote", "mock") else None
 
 
 def _resolved_record(
@@ -299,7 +360,9 @@ def _describe_take_files(directory: Path) -> dict[str, Any]:
     for name in ("mix.wav", "mix.mp3", "lyrics.lrc"):
         path = directory / name
         if path.is_file():
-            files[name] = artifacts.describe_file(path)
+            description = artifacts.describe_file(path)
+            if description["bytes"] > 0:
+                files[name] = description
     return files
 
 
@@ -321,11 +384,13 @@ def _complete_provenance(
     submission = payload.get("submission") or {}
     files = _describe_take_files(storage.staging_dir(project_id, take_id))
     mix = files.get("mix.wav") or files.get("mix.mp3")
+    if mix is None:
+        raise RuntimeError("the backend reported success but wrote no audio")
     meta = dict(meta)
     meta["job_id"] = job_id
     meta["provenance"] = {
         "schema": PROVENANCE_SCHEMA,
-        "complete": bool(backend_half.get("brief")) and mix is not None,
+        "complete": bool(backend_half.get("brief")),
         "job": {
             "id": job_id,
             "attempt": attempt,
@@ -348,9 +413,9 @@ def _complete_provenance(
             "dit_profile": meta.get("dit_profile"),
             "checkpoint": job_queue.DIT_CHECKPOINTS.get(str(meta.get("dit_profile"))),
             "lm_model": DEFAULT_LM,
-            "backend": os.environ.get("LYRE_WORKER", "acestep"),
             "ace_step_revision": submission.get("ace_step_revision"),
             **(backend_half.get("model") or {}),
+            "backend": os.environ.get("LYRE_WORKER", "acestep"),
         },
         "app": {
             "version": submission.get("app_version") or artifacts.app_version(),
@@ -365,7 +430,7 @@ def _complete_provenance(
         "files": files,
         "runtime": backend_half.get("runtime"),
     }
-    if mix is not None and mix.get("duration_sec") is not None:
+    if mix.get("duration_sec") is not None:
         # The measured length of the file, not the requested one.
         meta["duration_sec"] = mix["duration_sec"]
     return meta
@@ -417,6 +482,7 @@ def _run_generate_shaped_job(
 
     take_id: str | None = None
     started_at = _now()
+    finalizing = False
     try:
         # Set before the worker is entered: a cancel that landed while the
         # job was queued-but-just-claimed never calls generate_music.
@@ -426,9 +492,17 @@ def _run_generate_shaped_job(
         # A retry after a crash that happened between committing the take
         # and marking the job done: the take exists, so finish with it and
         # render nothing (SPEC.md sec 16.5).
-        existing = committed_take_for_job(project_id, job_id)
+        existing = _committed_take_meta(project_id, job_id)
         if existing is not None:
-            finish_done(job_id, take_id=existing, attempt_token=attempt_token)
+            finalizing = True
+            with storage.project_lifecycle_lock(project_id), take_selection_lock(project_id):
+                if finish_done(
+                    job_id,
+                    take_id=existing["id"],
+                    attempt_token=attempt_token,
+                    render_backend=_render_backend(existing),
+                ):
+                    _select_committed_take(project_id, existing["id"])
             return
         worker_fn = _resolve_worker()
         creation_record = payload.get("creation")
@@ -508,8 +582,6 @@ def _run_generate_shaped_job(
             started_at=started_at,
             rendered_at=rendered_at,
         )
-        if not meta["provenance"]["files"]:
-            raise RuntimeError("the backend reported success but wrote no audio")
         meta["provenance"]["timestamps"]["stages"] = stage_times
         meta["provenance"]["runtime"] = {
             **(meta["provenance"].get("runtime") or {}),
@@ -519,6 +591,7 @@ def _run_generate_shaped_job(
         meta["provenance"]["timestamps"]["committed_at"] = _now()
         storage.write_staged_meta(project_id, take_id, meta)
 
+        finalizing = True
         outcome = _commit_take(
             job_id,
             attempt_token,
@@ -526,6 +599,7 @@ def _run_generate_shaped_job(
             take_id,
             plan_patch=plan_patch,
             plan_revision=(creation_record or {}).get("plan_revision"),
+            render_backend=_render_backend(meta),
         )
         if outcome == "cancelled":
             take_id = None
@@ -557,6 +631,11 @@ def _run_generate_shaped_job(
             storage.discard_staged_take(project_id, take_id)
         _cancel()
     except Exception as exc:
+        if finalizing and isinstance(exc, sqlite3.Error):
+            saved = committed_take_for_job(project_id, job_id)
+            if saved is not None:
+                print(f"job {job_id}: take {saved} is saved; database completion pending: {exc}")
+                return
         if take_id is not None:
             storage.discard_staged_take(project_id, take_id)
         if _cancel_check():
@@ -586,6 +665,7 @@ def _commit_take(
     *,
     plan_patch: dict[str, Any] | None = None,
     plan_revision: int | None = None,
+    render_backend: str | None = None,
 ) -> str:
     """Publish a staged take (SPEC.md sec 16.5). Under the project lock and
     one `BEGIN IMMEDIATE`: check the attempt still owns the running job,
@@ -605,7 +685,11 @@ def _commit_take(
     `"cancelled"`, or `"project_deleted"`. Raises `JobFenced` when another
     attempt owns the job. Every outcome but this take's own commit discards
     the staged files."""
-    with storage.project_lifecycle_lock(project_id), closing(_connect()) as conn:
+    with (
+        storage.project_lifecycle_lock(project_id),
+        take_selection_lock(project_id),
+        closing(_connect()) as conn,
+    ):
         conn.execute("BEGIN IMMEDIATE")
         try:
             row = conn.execute(
@@ -634,16 +718,17 @@ def _commit_take(
                 conn.rollback()
                 storage.discard_staged_take(project_id, take_id)
                 return "project_deleted"
-            earlier = committed_take_for_job(project_id, job_id)
-            final = earlier or take_id
+            earlier = _committed_take_meta(project_id, job_id)
+            final = earlier["id"] if earlier is not None else take_id
             if earlier is None:
                 storage.promote_staged_take(project_id, take_id)
                 if plan_patch is not None:
                     _merge_planned_brief(job_id, project_id, plan_patch, plan_revision)
+            renderer = _render_backend(earlier) if earlier is not None else render_backend
             conn.execute(
-                "UPDATE jobs SET status = 'done', take_id = ?, error = NULL, "
+                "UPDATE jobs SET status = 'done', take_id = ?, render_backend = ?, error = NULL, "
                 "stage = 'writing_take', updated_at = ? WHERE id = ?",
-                (final, _now(), job_id),
+                (final, renderer, _now(), job_id),
             )
             conn.commit()
         except BaseException:
@@ -652,11 +737,15 @@ def _commit_take(
             raise
         if earlier is not None:
             storage.discard_staged_take(project_id, take_id)
-            return earlier
-        # A finished job never replaces the user's kept take; the first
-        # playable take of a project becomes active (SPEC.md sec 16.5).
+        _select_committed_take(project_id, final)
+        return final
+
+
+def _select_committed_take(project_id: str, take_id: str) -> None:
+    try:
         storage.set_active_take_if_unset(project_id, take_id)
-        return take_id
+    except Exception as exc:
+        print(f"take {take_id} saved; could not select it automatically: {exc}")
 
 
 def _merge_planned_brief(

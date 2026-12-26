@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 from pathlib import Path
 
 from server import config
 from server.storage import jsonio
-from server.storage.errors import LoraNotFound, TakeNotFound
+from server.storage.errors import LoraNotFound, TakeArtifactEmpty, TakeNotFound
 from server.storage.locks import _project_lock
 from server.storage.paths import (
     _jail,
@@ -95,24 +96,30 @@ def get_lora(project_id: str, lora_id: str) -> dict:
     return jsonio._read_json(path)
 
 
-def take_audio_path(project_id: str, take_id: str) -> Path:
+def _first_available_artifact(project_id: str, take_id: str, *names: str) -> Path:
     tdir = take_dir(project_id, take_id)
-    for name in ("mix.wav", "mix.mp3"):
-        candidate = tdir / name
-        if candidate.exists():
-            return _jail(config.projects_dir(), candidate)
+    empty = False
+    for name in names:
+        path = _jail(config.projects_dir(), tdir / name)
+        try:
+            info = path.stat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        if stat.S_ISREG(info.st_mode):
+            if info.st_size:
+                return path
+            empty = True
+    if empty:
+        raise TakeArtifactEmpty(take_id)
     raise TakeNotFound(take_id)
+
+
+def take_audio_path(project_id: str, take_id: str) -> Path:
+    return _first_available_artifact(project_id, take_id, "mix.wav", "mix.mp3")
 
 
 def take_lrc_path(project_id: str, take_id: str) -> Path:
-    """SPEC.md sec 7: `lyrics.lrc` is optional (phase 4, conditional on
-    ACE-Step providing timestamps) -- raises `TakeNotFound` the same way
-    `take_audio_path` does when there's nothing to serve, so the HTTP layer
-    can 404 instead of the UI having to guess from a missing file."""
-    candidate = take_dir(project_id, take_id) / "lyrics.lrc"
-    if candidate.exists():
-        return _jail(config.projects_dir(), candidate)
-    raise TakeNotFound(take_id)
+    return _first_available_artifact(project_id, take_id, "lyrics.lrc")
 
 
 def discard_unfinished_take(project_id: str, take_id: str) -> None:
@@ -295,15 +302,23 @@ def set_active_take_if_unset(project_id: str, take_id: str) -> bool:
     or accepts the race with an explicit set."""
     from server.storage.projects import _update_project
 
+    def playable(candidate_id: str) -> bool:
+        try:
+            meta = get_take(project_id, candidate_id)
+            if meta.get("error") is not None:
+                return False
+            take_audio_path(project_id, candidate_id)
+        except TakeNotFound:
+            return False
+        return True
+
     became = False
 
     def mutate(project: dict) -> None:
         nonlocal became
         current = project.get("active_take_id")
-        if current and (take_dir(project_id, current) / "meta.json").is_file():
-            meta = jsonio._read_json(take_dir(project_id, current) / "meta.json")
-            if meta.get("error") is None:
-                return
+        if (current and playable(current)) or not playable(take_id):
+            return
         project["active_take_id"] = take_id
         became = True
 

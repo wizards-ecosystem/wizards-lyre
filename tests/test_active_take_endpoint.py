@@ -108,3 +108,50 @@ def test_set_active_take_rejects_a_failed_take(
         json={"take_id": failed_take_id},
     )
     assert resp.status_code == 400
+
+
+@pytest.mark.parametrize("api", ["/api", "/v1"])
+@pytest.mark.parametrize("empty_wav", [False, True])
+def test_broken_mix_cannot_replace_kept_take(client: TestClient, api: str, empty_wav: bool) -> None:
+    project = client.post("/api/projects", json={"title": "Keep playable take"}).json()["id"]
+    kept = _generate_take(client, project)
+    other = _generate_take(client, project)
+    directory = storage.take_dir(project, other)
+    wav = directory / "mix.wav"
+    if empty_wav:
+        wav.write_bytes(b"")
+    else:
+        wav.unlink()
+    (directory / "mix.mp3").unlink(missing_ok=True)
+    select = f"{api}/projects/{project}/active_take"
+
+    assert client.post(select, json={"take_id": other}).status_code == 400
+    assert storage.load_project(project)["active_take_id"] == kept
+    manifest = client.get(f"/v1/projects/{project}/export/manifest").json()
+    assert manifest["take"]["id"] == kept
+    assert storage.get_take(project, other)["id"] == other
+
+    (directory / "mix.mp3").write_bytes(b"synthetic nonempty fallback")
+    accepted = client.post(select, json={"take_id": other})
+    assert accepted.status_code == 200
+    assert accepted.json()["active_take_id"] == other
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_new_job_only_replaces_an_unplayable_active_mix(client: TestClient, fallback: bool) -> None:
+    project = client.post("/api/projects", json={"title": "Recover kept mix"}).json()["id"]
+    first = _generate_take(client, project)
+    directory = storage.take_dir(project, first)
+    (directory / "mix.wav").write_bytes(b"")
+    mp3 = directory / "mix.mp3"
+    if fallback:
+        mp3.write_bytes(b"synthetic available mix")
+    else:
+        mp3.unlink(missing_ok=True)
+
+    second = _generate_take(client, project)
+    expected = first if fallback else second
+    assert storage.load_project(project)["active_take_id"] == expected
+    manifest = client.get(f"/v1/projects/{project}/export/manifest")
+    assert manifest.status_code == 200
+    assert manifest.json()["take"]["id"] == expected

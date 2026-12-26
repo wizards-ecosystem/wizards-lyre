@@ -9,6 +9,7 @@
 // wavesurfer/regions stub and mock-server fixtures only.
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api";
 import { makeTakes } from "../test/mockServer";
 import { renderOpenedProject, type OpenedProject } from "../test/renderApp";
 
@@ -237,6 +238,41 @@ describe("Studio loop: Generate/Cover/Repaint and upload-source (SPEC.md sec 4/7
       seed: -1,
     });
   });
+
+
+  it.each(["success", "failure"] as const)(
+    "ignores an earlier upload's late %s when choosing a Cover source",
+    async (outcome) => {
+      app = await renderOpenedProject({ takes: makeTakes(1) });
+      let finish!: (path: { upload_path: string }) => void;
+      let fail!: (reason: Error) => void;
+      const first = new Promise<{ upload_path: string }>((resolve, reject) => {
+        finish = resolve;
+        fail = reject;
+      });
+      const upload = vi.spyOn(api, "uploadAudio")
+        .mockReturnValueOnce(first)
+        .mockResolvedValueOnce({ upload_path: "uploads/new.wav" });
+      try {
+        const shelf = dropzone();
+        fireEvent.drop(shelf, { dataTransfer: { files: [dropFile("old.wav")] } });
+        fireEvent.drop(shelf, { dataTransfer: { files: [dropFile("new.wav")] } });
+        await screen.findByText("new.wav");
+        await act(async () => {
+          if (outcome === "success") finish({ upload_path: "uploads/old.wav" });
+          else fail(new Error("older upload failed"));
+          await first.catch(() => undefined);
+        });
+        expect(screen.queryByText("old.wav")).toBeNull();
+        expect(screen.queryByText(/older upload failed/)).toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Cover" }));
+        await waitFor(() => expect(jobsPost("cover")).toHaveLength(1));
+        expect(jobsPost("cover")[0].body).toMatchObject({ upload_path: "uploads/new.wav" });
+      } finally {
+        upload.mockRestore();
+      }
+    },
+  );
 
   it("keeps a rejected upload's error visible and the dropzone usable", async () => {
     app = await renderOpenedProject({ takes: makeTakes(1) });

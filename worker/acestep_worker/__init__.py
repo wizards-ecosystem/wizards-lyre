@@ -239,6 +239,13 @@ from worker.acestep_worker.settings import (
     TRACK_INSTRUCTION_ACTIONS,
 )
 
+
+def get_ready_dit_profile() -> str | None:
+    if _STATE["handler"] is None or _STATE["lm"] is None:
+        return None
+    return get_loaded_dit_profile()
+
+
 __all__ = [
     "CPU_OFFLOAD_PROFILES",
     "DEFAULT_LM",
@@ -260,6 +267,7 @@ __all__ = [
     "_handler_supports_cpu_offload",
     "_log_cuda_status",
     "get_loaded_dit_profile",
+    "get_ready_dit_profile",
     "initialize_worker",
     "run_job",
     "supports_dit_profile",

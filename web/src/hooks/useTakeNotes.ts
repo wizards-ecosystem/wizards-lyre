@@ -2,96 +2,102 @@ import { useRef } from "react";
 import { api } from "../api";
 import { PLAN_SAVE_DEBOUNCE_MS } from "../constants";
 
-/**
- * Debounced saves for a take's free-text notes (SPEC.md sec 12 Phase 6).
- *
- * The same coalescing and re-queue-on-failure semantics as
- * {@link usePlanAutosave}, but keyed by take id: several takes' notes fields
- * can each have an edit pending at once, unlike the plan's single shared slot.
- *
- * `flushAll` exists because a project switch or a page unload can happen while
- * more than one textarea has an unsaved edit, and `keepalive` is threaded
- * through for the unload case, where an ordinary fetch would be aborted
- * mid-flight by the navigation.
- */
+type NoteSlot = {
+  projectId: string;
+  takeId: string;
+  notes?: string;
+  timer?: ReturnType<typeof setTimeout>;
+  flight?: Promise<void>;
+  keepalive?: boolean;
+};
+
 export function useTakeNotes({
   getProjectId,
   onNotesChange,
   onError,
 }: {
-  /** Read at call time, not captured, so a debounce that fires after a project
-   *  switch cannot save into the project the user just left. */
   getProjectId: () => string | null;
-  /** Applies the optimistic local update; the caller owns the takes state. */
   onNotesChange: (takeId: string, notes: string) => void;
   onError: (message: string) => void;
 }) {
-  // Take notes debounce, analogous to the plan save mechanism above but
-  // keyed by take id (several takes' notes fields can each have their own
-  // edit in flight/pending at once, unlike the single shared plan slot).
-  const takeSaveTimeoutsRef = useRef<Record<string, ReturnType<typeof setTimeout> | null>>({});
-  const pendingTakeNotesRef = useRef<Record<string, string>>({});
+  const slots = useRef(new Map<string, NoteSlot>());
+  const reads = useRef(new Set<{ projectId: string; ids: Set<string> }>());
 
-  // Sends whatever note edit is pending for `takeId` right now, canceling
-  // its debounce timer first -- the single path every take-notes save
-  // actually goes through, whether triggered by the debounce firing, a
-  // blur, a project switch, or the page unloading. Re-queues the edit on
-  // failure (mirroring enqueueSave's failure handling above) so a later
-  // flush can retry it, but only if nothing newer has already claimed the
-  // slot. `opts.keepalive` is passed straight through to `api.patchTake`
-  // for the pagehide/beforeunload case, where a plain fetch would otherwise
-  // be aborted mid-flight by the navigation.
-  async function flushTakeNotes(takeId: string, opts?: { keepalive?: boolean }): Promise<void> {
-    const timeout = takeSaveTimeoutsRef.current[takeId];
-    if (timeout) {
-      clearTimeout(timeout);
-      takeSaveTimeoutsRef.current[takeId] = null;
-    }
-    if (!(takeId in pendingTakeNotesRef.current)) return;
-    const projectId = getProjectId();
-    const notes = pendingTakeNotesRef.current[takeId];
-    delete pendingTakeNotesRef.current[takeId];
-    if (!projectId) return;
-    try {
-      await api.patchTake(projectId, takeId, { notes }, opts);
-    } catch (err) {
-      if (!(takeId in pendingTakeNotesRef.current)) {
-        pendingTakeNotesRef.current[takeId] = notes;
+  function beginNoteRead(projectId: string) {
+    const ids = new Set(Array.from(slots.current.values())
+      .filter((slot) => slot.projectId === projectId).map((slot) => slot.takeId));
+    const read = { projectId, ids };
+    reads.current.add(read);
+    return { ids, end: () => reads.current.delete(read) };
+  }
+
+  const keyFor = (projectId: string, takeId: string) => JSON.stringify([projectId, takeId]);
+
+  async function flush(key: string, slot: NoteSlot, opts?: { keepalive?: boolean }): Promise<void> {
+    if (opts?.keepalive) slot.keepalive = true;
+    while (slots.current.get(key) === slot) {
+      if (slot.timer !== undefined) clearTimeout(slot.timer);
+      slot.timer = undefined;
+      if (slot.flight) {
+        await slot.flight;
+        continue;
       }
-      throw err;
+      const notes = slot.notes;
+      if (notes === undefined) {
+        slots.current.delete(key);
+        return;
+      }
+      delete slot.notes;
+      slot.flight = api.patchTake(slot.projectId, slot.takeId, { notes }, slot.keepalive ? { keepalive: true } : undefined)
+        .then(() => {})
+        .catch((err: unknown) => {
+          if (slot.notes === undefined) slot.notes = notes;
+          throw err;
+        })
+        .finally(() => { slot.flight = undefined; });
+      await slot.flight;
     }
   }
 
-  // Flushes every take's pending note edit (not just one) -- used before a
-  // project switch, and from the pagehide/beforeunload handler below, since
-  // either can happen while more than one take's textarea has an unsaved
-  // edit in flight.
+  async function flushTakeNotes(takeId: string, opts?: { keepalive?: boolean }): Promise<void> {
+    const projectId = getProjectId();
+    if (!projectId) return;
+    const key = keyFor(projectId, takeId);
+    const slot = slots.current.get(key);
+    if (slot) await flush(key, slot, opts);
+  }
+
   async function flushAllPendingTakeNotes(opts?: { keepalive?: boolean }): Promise<void> {
-    const takeIds = Object.keys(pendingTakeNotesRef.current);
-    await Promise.all(takeIds.map((takeId) => flushTakeNotes(takeId, opts)));
+    while (slots.current.size) {
+      await Promise.all(Array.from(slots.current, ([key, slot]) => flush(key, slot, opts)));
+    }
   }
 
   function saveTakeNotes(takeId: string, notes: string): void {
-    if (!getProjectId()) return;
+    const projectId = getProjectId();
+    if (!projectId) return;
+    for (const read of reads.current) {
+      if (read.projectId === projectId) read.ids.add(takeId);
+    }
     onNotesChange(takeId, notes);
-
-    pendingTakeNotesRef.current[takeId] = notes;
-    const existing = takeSaveTimeoutsRef.current[takeId];
-    if (existing) clearTimeout(existing);
-    takeSaveTimeoutsRef.current[takeId] = setTimeout(() => {
-      flushTakeNotes(takeId).catch((err) => onError(String(err)));
+    const key = keyFor(projectId, takeId);
+    const slot: NoteSlot = slots.current.get(key) ?? { projectId, takeId };
+    slots.current.set(key, slot);
+    slot.notes = notes;
+    if (slot.timer !== undefined) clearTimeout(slot.timer);
+    slot.timer = setTimeout(() => {
+      flush(key, slot).catch((err) => {
+        if (getProjectId() === projectId && slots.current.get(key) === slot) onError(String(err));
+      });
     }, PLAN_SAVE_DEBOUNCE_MS);
   }
 
-  /** Drop every pending note edit without saving -- for a project that has
-   *  just been deleted, where a later save would 404. */
   function reset(): void {
-    for (const timeout of Object.values(takeSaveTimeoutsRef.current)) {
-      if (timeout) clearTimeout(timeout);
+    for (const slot of slots.current.values()) {
+      if (slot.timer !== undefined) clearTimeout(slot.timer);
     }
-    takeSaveTimeoutsRef.current = {};
-    pendingTakeNotesRef.current = {};
+    slots.current.clear();
   }
 
-  return { saveTakeNotes, flushTakeNotes, flushAllPendingTakeNotes, reset };
+  return { saveTakeNotes, flushTakeNotes, flushAllPendingTakeNotes, beginNoteRead, reset };
 }

@@ -87,7 +87,8 @@ export default function App() {
   const [previewProjectId, setPreviewProjectId] = useState<string | null>(null);
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<ProjectDetail | null>(null);
+  const [loadedDetail, setDetail] = useState<ProjectDetail | null>(null);
+  const detail = loadedDetail?.project.id === activeId ? loadedDetail : null;
   const [newTitle, setNewTitle] = useState("");
   const [newQuery, setNewQuery] = useState("");
   const [creatingProject, setCreatingProject] = useState(false);
@@ -134,6 +135,7 @@ export default function App() {
   const [uploadedSourceName, setUploadedSourceName] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [coverStrength, setCoverStrength] = useState(0.7);
+  const sourceChoice = useRef(0);
   // Fixed seed for the next Generate/Cover/Repaint (SPEC.md sec 7.3). Kept
   // as the raw input string so an empty field stays empty on screen; empty
   // or -1 means the worker picks a seed and records the actual one used.
@@ -143,7 +145,8 @@ export default function App() {
   const { health, capabilities, error: healthError } = useHealth();
   // A preset preview awaiting Apply or Cancel (SPEC.md sec 16.6). Nothing is
   // written until the user applies it.
-  const [presetPreview, setPresetPreview] = useState<PresetResult | null>(null);
+  const [reviewedPreset, setPresetPreview] = useState<(PresetResult & { projectId: string; visit: number }) | null>(null);
+  const presetPreview = reviewedPreset?.projectId === activeId ? reviewedPreset : null;
   const [loras, setLoras] = useState<Lora[]>([]);
   // Multi-select of takes to train a style pack from (SPEC.md sec 4.4 "8+
   // songs") -- deliberately separate from selectedTakeId/compare,
@@ -179,14 +182,20 @@ export default function App() {
     savePlan: savePlanDraft,
     flushPendingPlanSave,
     retryNow: retryPlanSave,
-    resolveConflict: resolvePlanConflict,
+    keepConflictingEdit,
+    savedChoice,
     hasPendingEdit: hasPendingPlanEdit,
     flushOnUnload: flushPlanOnUnload,
+    savedPlanRevision,
     setServerRevision,
+    planReadAdmission,
     reset: resetPlanAutosave,
   } = usePlanAutosave({
     getContext: () => (activeId && detail ? { projectId: activeId, plan: detail.plan } : null),
-    onPlanChange: (plan) => setDetail((current) => (current ? { ...current, plan } : current)),
+    onPlanChange: (plan) => {
+      setChoiceMessage("");
+      setDetail((current) => (current ? { ...current, plan } : current));
+    },
     onError: (message) => setErrorMsg(message),
     // The server derives origins, mode, and revision on every write (sec
     // 16.3). Take those from the saved plan; keep the text on screen.
@@ -211,6 +220,7 @@ export default function App() {
     saveTakeNotes,
     flushTakeNotes,
     flushAllPendingTakeNotes,
+    beginNoteRead,
     reset: resetTakeNotes,
   } = useTakeNotes({
     getProjectId: () => activeIdRef.current,
@@ -227,6 +237,12 @@ export default function App() {
   // activeId (and the rest of the UI) is already B -- so a subsequent edit
   // would be saved under B's project id but built from A's plan.
   const activeIdRef = useRef<string | null>(null);
+  const projectVisit = useRef(0);
+  const detailReads = useRef<AbortController | null>(null);
+  const savedPlanChoice = useRef(0);
+  const latestRead = useRef<{visit: number; revision: number} | null>(null);
+  const [choiceMessage, setChoiceMessage] = useState("");
+  const openedDetailVisit = useRef<number | null>(null);
 
   const lyricsTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -270,18 +286,18 @@ export default function App() {
     seekWaveform,
   } = useWaveform({ selectedTakeId, detail, activeIdRef, audioRefs, setErrorMsg });
 
-  // One playback owner (SPEC.md sec 16.6): starting any source pauses the
-  // others. The waveform's media element is not in the document, so it is
-  // registered; volume and Repeat follow it across take changes.
   const { register: registerPlayback } = usePlaybackOwner();
   useEffect(() => {
+    if (waveformMediaEl) return registerPlayback(waveformMediaEl);
+  }, [waveformMediaEl, registerPlayback]);
+
+  useEffect(() => {
     if (!waveformMediaEl) return;
-    registerPlayback(waveformMediaEl);
     // The element belongs to the waveform library, not React state.
     // eslint-disable-next-line react-hooks/immutability
     waveformMediaEl.volume = playerVolume;
     waveformMediaEl.loop = repeatPlayback;
-  }, [waveformMediaEl, playerVolume, repeatPlayback, registerPlayback]);
+  }, [waveformMediaEl, playerVolume, repeatPlayback]);
 
   // Reviewer-flagged: canceling a pending take-notes debounce timer (on
   // unmount, or on the page actually closing/reloading) used to just drop
@@ -292,6 +308,7 @@ export default function App() {
   // flush with `keepalive: true` so the browser completes the request even
   // as the page is torn down instead of aborting it mid-flight.
   useEffect(() => {
+    detailReads.current = new AbortController();
     function flushTakeNotesOnUnload() {
       flushAllPendingTakeNotes({ keepalive: true }).catch(() => {});
       // The last debounced plan edit too (SPEC.md sec 16.6); its local draft
@@ -301,6 +318,8 @@ export default function App() {
     window.addEventListener("pagehide", flushTakeNotesOnUnload);
     window.addEventListener("beforeunload", flushTakeNotesOnUnload);
     return () => {
+      detailReads.current?.abort();
+      detailReads.current = null;
       window.removeEventListener("pagehide", flushTakeNotesOnUnload);
       window.removeEventListener("beforeunload", flushTakeNotesOnUnload);
       resetPlanAutosave();
@@ -311,6 +330,20 @@ export default function App() {
     // re-register them on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function commitActiveProject(id: string | null) {
+    if (activeIdRef.current === id) return;
+    if (detailReads.current) {
+      detailReads.current.abort();
+      detailReads.current = new AbortController();
+    }
+    sourceChoice.current += 1;
+    projectVisit.current += 1;
+    setChoiceMessage("");
+    activeIdRef.current = id;
+    setActiveId(id);
+    setUploadError(null);
+  }
 
   // Flushes any pending/in-flight save for the *current* project before
   // switching to a different one (SPEC.md: a shared save slot must not
@@ -324,14 +357,15 @@ export default function App() {
   // (reviewer-flagged) just because the debounce window hasn't elapsed yet.
   async function switchActiveProject(id: string): Promise<void> {
     try {
-      await flushPendingPlanSave();
-      await flushAllPendingTakeNotes();
+      do {
+        await flushPendingPlanSave();
+        await flushAllPendingTakeNotes();
+      } while (hasPendingPlanEdit());
     } catch (err) {
       setErrorMsg(String(err));
       return;
     }
-    activeIdRef.current = id;
-    setActiveId(id);
+    commitActiveProject(id);
   }
 
   async function refreshProjects() {
@@ -420,8 +454,7 @@ export default function App() {
       // state the same way the [activeId] effect does for `activeId === null`.
       resetPlanAutosave();
       resetTakeNotes();
-      activeIdRef.current = null;
-      setActiveId(null);
+      commitActiveProject(null);
     }
     await refreshProjects();
   }
@@ -450,7 +483,13 @@ export default function App() {
     if (!activeId) return;
     try {
       await api.setActiveTake(activeId, takeId);
-      await refreshDetail(activeId);
+      const onDetailError = projectDetailErrorHandler();
+      try {
+        await refreshDetail(activeId);
+      } catch (err) {
+        onDetailError(err);
+        return;
+      }
       await refreshProjects();
     } catch (err) {
       setErrorMsg(String(err));
@@ -525,21 +564,90 @@ export default function App() {
     });
   }
 
+  function projectDetailErrorHandler() {
+    const visit = projectVisit.current;
+    return (err: unknown) => {
+      if (projectVisit.current === visit) setErrorMsg(String(err));
+    };
+  }
+
+  async function loadSavedChoice() {
+    const signal = detailReads.current?.signal;
+    if (!signal || !activeId || activeId !== activeIdRef.current) return;
+    const id = activeId;
+    const visit = projectVisit.current;
+    const choice = ++savedPlanChoice.current;
+    const draft = savedChoice(id);
+    const current = () => !signal.aborted && projectVisit.current === visit && savedPlanChoice.current === choice && draft.current();
+    if (!current()) return;
+    setChoiceMessage("Loading saved plan. Your draft is kept until it loads.");
+    try {
+      const data = await api.getProject(id, signal);
+      if (!current()) return;
+      const revision = data.plan?.revision;
+      const observed = latestRead.current;
+      if (data.project?.id !== id || typeof revision !== "number" ||
+          !Number.isSafeInteger(revision) || revision < (savedPlanRevision(id) ?? 0) ||
+          (observed?.visit === visit && revision < observed.revision)) {
+        throw new Error("No current saved plan was returned.");
+      }
+      const { query, caption, lyrics, sections } = data.plan;
+      if (
+        ![query, caption, lyrics].every((value) => typeof value === "string") ||
+        !Array.isArray(sections) ||
+        !sections.every((section) =>
+          section != null && typeof section.name === "string" &&
+          Number.isFinite(section.start_sec) && Number.isFinite(section.end_sec) &&
+          (section.lyrics === undefined || typeof section.lyrics === "string")
+        )
+      ) {
+        throw new Error("The saved plan is missing usable text or sections.");
+      }
+      if (!draft.accept()) return;
+      latestRead.current = { visit, revision };
+      setServerRevision(id, revision);
+      setDetail((current) => current?.project.id === id ? { ...current, plan: data.plan } : current);
+      setChoiceMessage("");
+    } catch (error) {
+      if (current()) setChoiceMessage("Your draft is still here. " + String(error));
+    }
+  }
+
   async function refreshDetail(id: string) {
-    const data = await api.getProject(id);
-    // Discard a response that's no longer for the active project (see
-    // activeIdRef above) -- covers both a rapid A->B switch racing this
-    // fetch and a job-completion refresh landing after the user has since
-    // switched away from the project the job ran in.
-    if (activeIdRef.current !== id) return;
-    const openingProject = detail?.project.id !== id;
-    // An edit still waiting to save is newer than the server's plan: keep
-    // it on screen rather than replacing it with the older copy (sec 16.6).
-    const keepLocalPlan = !openingProject && hasPendingPlanEdit();
+    const signal = detailReads.current?.signal;
+    if (!signal || activeIdRef.current !== id) return;
+    const visit = projectVisit.current;
+    const acceptsPlanRevision = planReadAdmission(id);
+    const noteRead = beginNoteRead(id);
+    let data: ProjectDetail;
+    try {
+      data = await api.getProject(id, signal);
+    } catch (error) {
+      if (signal.aborted || projectVisit.current !== visit) return;
+      throw error;
+    } finally {
+      noteRead.end();
+    }
+    if (signal.aborted || projectVisit.current !== visit) return;
+    const revision = data.plan?.revision;
+    if (data.project?.id === id && typeof revision === "number" && Number.isSafeInteger(revision) &&
+        revision >= 0 && (latestRead.current?.visit !== visit || revision > latestRead.current.revision)) {
+      latestRead.current = { visit, revision };
+    }
+    const openingProject = openedDetailVisit.current !== visit && detail?.project.id !== id;
+    openedDetailVisit.current = visit;
+    const keepLocalPlan =
+      !openingProject && (hasPendingPlanEdit() || !acceptsPlanRevision(data.plan.revision));
     if (!keepLocalPlan) setServerRevision(id, data.plan.revision);
-    setDetail((current) =>
-      keepLocalPlan && current?.project.id === id ? { ...data, plan: current.plan } : data,
-    );
+    setDetail((current) => {
+      if (current?.project.id !== id) return data;
+      const next = keepLocalPlan ? { ...data, plan: current.plan } : data;
+      if (!noteRead.ids.size) return next;
+      const local = new Map(current.takes.filter((take) => noteRead.ids.has(take.id))
+        .map((take) => [take.id, take.notes] as const));
+      return { ...next, takes: data.takes.map((take) => local.has(take.id)
+        ? { ...take, notes: local.get(take.id)! } : take) };
+    });
     if (openingProject) offerLocalDraft(id, data.plan);
     setSelectedTakeId((current) => {
       if (current && data.takes.some((take) => take.id === current)) return current;
@@ -550,6 +658,7 @@ export default function App() {
       setPlanDetailsOpen(Boolean(data.plan.caption || data.plan.lyrics));
       setSaveState("idle");
     }
+    return visit;
   }
 
   // SPEC.md sec 16.6: an unsent edit survives a reload. When the server plan
@@ -571,8 +680,17 @@ export default function App() {
     setDraftOffer(draft);
   }
 
+  function matchesStoredDraft(offer: LocalDraft): boolean {
+    return JSON.stringify(readLocalDraft(offer.projectId)) === JSON.stringify(offer);
+  }
+
   function restoreDraftOffer(): void {
     if (!draftOffer || draftOffer.projectId !== activeIdRef.current) return;
+    if (!matchesStoredDraft(draftOffer)) {
+      setDraftOffer(null);
+      setErrorMsg("That draft changed or was removed. Nothing was restored.");
+      return;
+    }
     // The user chose this edit over the newer saved plan, so it is sent
     // against the current revision.
     savePlanDraft(draftOffer.plan, draftOffer.projectId);
@@ -580,7 +698,9 @@ export default function App() {
   }
 
   function discardDraftOffer(): void {
-    if (draftOffer) clearLocalDraft(draftOffer.projectId);
+    if (draftOffer && matchesStoredDraft(draftOffer)) {
+      clearLocalDraft(draftOffer.projectId);
+    }
     setDraftOffer(null);
   }
 
@@ -616,7 +736,7 @@ export default function App() {
     setEditingTitle(false);
     setTitleDraft("");
     if (activeId) {
-      refreshDetail(activeId).catch((err) => setErrorMsg(String(err)));
+      refreshDetail(activeId).catch(projectDetailErrorHandler());
       refreshLoras(activeId).catch((err) => setErrorMsg(String(err)));
     } else {
       setDetail(null);
@@ -658,15 +778,23 @@ export default function App() {
   // decoding work and duplicate canvases. activeIdRef (not activeId) is used
   // for the take URL because it's already kept in sync with the project
   // actually on screen (see its own comment above); selectedTakeId is reset
+  function selectTakeSource(id: string | null) {
+    sourceChoice.current += 1;
+    setUploadError(null);
+    setSelectedTakeId(id);
+  }
+
   function clearUploadedSource() {
+    sourceChoice.current += 1;
     setUploadedSourcePath(null);
     setUploadedSourceName(null);
     setUploadError(null);
   }
 
   async function uploadSourceFile(file: File) {
-    if (!activeId) return;
-    const projectId = activeId;
+    const projectId = activeIdRef.current;
+    if (!projectId || activeId !== projectId) return;
+    const choice = ++sourceChoice.current;
     setUploadError(null);
     try {
       const { upload_path } = await api.uploadAudio(projectId, file);
@@ -675,14 +803,14 @@ export default function App() {
       // upload that resolves after the user has switched projects would
       // populate uploadedSourcePath (and thus a subsequent Cover/Repaint
       // job's upload_path) against the wrong project.
-      if (activeIdRef.current !== projectId) return;
+      if (activeIdRef.current !== projectId || sourceChoice.current !== choice) return;
       // An uploaded file and a selected take are alternative sources --
       // picking this one deselects whatever take was selected.
       setSelectedTakeId(null);
       setUploadedSourcePath(upload_path);
       setUploadedSourceName(file.name);
     } catch (err) {
-      if (activeIdRef.current !== projectId) return;
+      if (activeIdRef.current !== projectId || sourceChoice.current !== choice) return;
       setUploadError(String(err));
     }
   }
@@ -801,11 +929,14 @@ export default function App() {
       return;
     }
     const projectId = activeId;
+    const visit = projectVisit.current;
     try {
       // The preview is computed from the saved plan, so save first.
       await flushPendingPlanSave();
       const preview = await api.presetOnProject(projectId, presetId, { apply: false });
-      if (activeIdRef.current === projectId) setPresetPreview(preview);
+      if (activeIdRef.current === projectId && visit === projectVisit.current) {
+        setPresetPreview({ ...preview, projectId, visit });
+      }
     } catch (err) {
       setErrorMsg(String(err));
     }
@@ -814,20 +945,48 @@ export default function App() {
   async function applyPresetPreview(): Promise<void> {
     if (!activeId || !presetPreview) return;
     const projectId = activeId;
+    const visit = projectVisit.current;
+    if (presetPreview.visit !== visit) return;
+    const revision = presetPreview.plan.revision;
+    if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) {
+      setErrorMsg("This preset preview has no valid plan revision. Request a new preview before applying.");
+      return;
+    }
+    const choice = savedPlanChoice.current;
+    const isCurrent = () => projectVisit.current === visit && savedPlanChoice.current === choice;
+    let applying = false;
     try {
       await flushPendingPlanSave();
+      if (!isCurrent()) return;
+      if (savedPlanRevision(projectId) !== revision) {
+        setPresetPreview((current) => current === presetPreview ? null : current);
+        setErrorMsg("Reload the saved plan and preview the preset again before applying.");
+        return;
+      }
+      const accepts = planReadAdmission(projectId);
+      applying = true;
       const result = await api.presetOnProject(projectId, presetPreview.preset.id, {
         apply: true,
-        expectedRevision: detail?.plan.revision ?? null,
+        expectedRevision: revision,
       });
-      if (activeIdRef.current !== projectId) return;
+      if (!isCurrent() || !accepts(result.plan.revision)) return;
+      setPresetPreview((current) => current === presetPreview ? null : current);
+      if (hasPendingPlanEdit()) {
+        setErrorMsg("The preset was saved. Your draft is still here. Loading the saved plan keeps the preset; replacing it with your draft discards those preset changes.");
+        return;
+      }
       setServerRevision(projectId, result.plan.revision);
       setDetail((current) =>
         current?.project.id === projectId ? { ...current, plan: result.plan } : current,
       );
-      setPresetPreview(null);
     } catch (err) {
-      setErrorMsg(String(err));
+      if (!isCurrent()) return;
+      if (applying && err instanceof Error && "status" in err && err.status === 409) {
+        setPresetPreview((current) => current === presetPreview ? null : current);
+        setErrorMsg("The saved plan changed. Preview the preset again before applying.");
+      } else {
+        setErrorMsg(String(err));
+      }
     }
   }
 
@@ -849,7 +1008,7 @@ export default function App() {
   const trainingJobs = activeJobs.filter((job) => job.action === "train_lora");
 
   async function startJob(body: JobRequest): Promise<void> {
-    if (!activeId) return;
+    if (!activeId || !detail || activeIdRef.current !== activeId) return;
     const projectId = activeId;
     setSubmitting(true);
     setErrorMsg(null);
@@ -859,6 +1018,7 @@ export default function App() {
       // it is queued, so it must be the plan the user last saw. A save
       // that failed stops the job instead of queuing stale content.
       await flushPendingPlanSave();
+      if (activeIdRef.current !== projectId) return;
       const job = await submitJob(projectId, body);
       startedHereRef.current.add(job.id);
       if (activeIdRef.current === projectId) track(job);
@@ -891,8 +1051,8 @@ export default function App() {
       return;
     }
     refreshDetail(projectId)
-      .then(() => {
-        if (activeIdRef.current !== projectId || !startedHere) return;
+      .then((visit) => {
+        if (visit !== projectVisit.current || !startedHere) return;
         if (job.status === "done" && job.take_id) {
           // Selected for listening, not kept: the active take only changes
           // when the user says so (SPEC.md sec 16.5).
@@ -900,7 +1060,7 @@ export default function App() {
           if (job.action === "repaint" || job.action === "lego") clearRegion();
         }
       })
-      .catch((err) => setErrorMsg(String(err)));
+      .catch(projectDetailErrorHandler());
   }
 
   async function cancelCurrentJob(): Promise<void> {
@@ -1068,7 +1228,7 @@ export default function App() {
     flushPendingPlanSave,
     generate,
     toggleWaveformPlayback,
-    setSelectedTakeId,
+    setSelectedTakeId: selectTakeSource,
     setErrorMsg,
   });
 
@@ -1222,7 +1382,9 @@ export default function App() {
             </div>
           )}
 
-          {!detail && (
+          {activeId && !detail && <p role="status">Project details aren’t available yet.</p>}
+
+          {!activeId && (
             <section className="workspace-empty" aria-labelledby="empty-title">
               <span className="empty-mark">
                 <Icon name="wave" />
@@ -1313,13 +1475,13 @@ export default function App() {
                       checked={includeStems}
                       onChange={(event) => setIncludeStems(event.target.checked)}
                     />
-                    Include stems
+                    Include project stems (Extract/Lego)
                   </label>
                   <a
                     className="export-link"
                     href={`${api.exportUrl(detail.project.id)}?include_stems=${includeStems}`}
                     download={`${detail.project.title}-export.zip`}
-                    title="The active take's full-resolution mix, its LRC and stems when available, project.json, plan.json, and a manifest with every file's hash. A delivery bundle, not a backup."
+                    title="Export the active mix and its timed lyrics when available. Optional stems are Extract/Lego files from across the project, not necessarily parts of this mix. Includes the project, plan, and file manifest; not a backup."
                   >
                     Export project (.zip)
                   </a>
@@ -1425,24 +1587,25 @@ export default function App() {
                       )}
                       {saveState === "conflict" && (
                         <>
-                          <button
-                            type="button"
-                            className="text-button"
-                            onClick={() => resolvePlanConflict("keep-mine").catch(() => {})}
-                          >
-                            Keep my edits
-                          </button>
+                          <span>These plans differ. Choose which to keep; they won’t be combined.</span>
+                          {choiceMessage && <span role="status">{choiceMessage}</span>}
                           <button
                             type="button"
                             className="text-button"
                             onClick={() => {
-                              resolvePlanConflict("use-saved").catch(() => {});
-                              if (activeId) {
-                                refreshDetail(activeId).catch((err) => setErrorMsg(String(err)));
-                              }
+                              savedPlanChoice.current += 1;
+                              setChoiceMessage("");
+                              keepConflictingEdit().catch(() => {});
                             }}
                           >
-                            Use saved plan
+                            Replace saved plan with my draft
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button"
+                            onClick={() => void loadSavedChoice()}
+                          >
+                            Discard my draft and load saved plan
                           </button>
                         </>
                       )}
@@ -1802,6 +1965,9 @@ export default function App() {
                             <Icon name="add" /> Add section
                           </button>
                         </div>
+                        <p className="empty-copy">
+                          Cue times are waveform notes, not generation instructions. Use tags like [Bridge] in Lyrics to suggest a section change.
+                        </p>
                         {detail.plan.sections.length === 0 && (
                           <p className="empty-copy">
                             No sections yet. Add one here or draw a region on the waveform.
@@ -2432,14 +2598,14 @@ export default function App() {
                             .join(" ")}
                           tabIndex={0}
                           aria-label={`Take ${detail.takes.length - index}, ${take.task_type}, seed ${take.seed}`}
-                          onClick={() => setSelectedTakeId(take.id)}
+                          onClick={() => selectTakeSource(take.id)}
                           onKeyDown={(event: ReactKeyboardEvent<HTMLLIElement>) => {
                             if (
                               (event.key === "Enter" || event.key === " ") &&
                               event.target === event.currentTarget
                             ) {
                               event.preventDefault();
-                              setSelectedTakeId(take.id);
+                              selectTakeSource(take.id);
                             }
                           }}
                         >
@@ -2532,7 +2698,7 @@ export default function App() {
                                 projectId={detail.project.id}
                                 takeId={take.id}
                                 registerRef={registerAudioRef}
-                                onSelect={() => setSelectedTakeId(take.id)}
+                                onSelect={() => selectTakeSource(take.id)}
                               />
                             )}
                           </div>
@@ -2581,7 +2747,7 @@ export default function App() {
                                   className="parent-take-link"
                                   onClick={(event) => {
                                     event.stopPropagation();
-                                    setSelectedTakeId(take.parent_take_id);
+                                    selectTakeSource(take.parent_take_id);
                                   }}
                                 >
                                   from {take.parent_take_id.slice(0, 8)}

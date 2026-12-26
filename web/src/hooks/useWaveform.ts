@@ -53,12 +53,10 @@ export function useWaveform({
     setRegion(null);
   }, [selectedTakeId]);
 
-  // to null synchronously on every project switch (the effect just above),
-  // so by the time this effect fires for a non-null selectedTakeId, the
-  // project has already settled.
+  const projectId = detail?.project.id;
   useEffect(() => {
-    const projectId = activeIdRef.current;
-    if (!selectedTakeId || !projectId || !waveformContainerRef.current) return;
+    if (!selectedTakeId || !projectId || projectId !== activeIdRef.current) return;
+    if (!waveformContainerRef.current) return;
     const take = detail?.takes.find((t) => t.id === selectedTakeId);
     if (!take || take.error) return;
 
@@ -129,10 +127,8 @@ export function useWaveform({
       setWaveformMediaEl(null);
       setWaveformPlaying(false);
     };
-    // The instance is remounted per selected take only. detail/activeIdRef are
-    // read at mount; remounting on every detail change would restart playback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedTakeId]);
+  }, [projectId, selectedTakeId]);
 
   // Renders plan.sections as labeled, non-editable regions on the waveform
   // (SPEC.md sec 7.2: sections are "region labels on the waveform") and

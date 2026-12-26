@@ -194,25 +194,38 @@ require_downloader() {
   fi
 }
 
+download_checkpoint() {
+  local model="$1" repair
+  local flags=()
+  if [[ "$model" != main ]]; then
+    flags=(--model "$model" --skip-main)
+  fi
+  repair="$("$VENV/bin/python" "$ROOT/worker/acestep_worker/settings.py" "$model")"
+  if [[ "$repair" == --force ]]; then
+    flags+=(--force)
+  fi
+  "$VENV/bin/acestep-download" --dir "$ROOT/checkpoints" "${flags[@]}"
+}
+
 download_core_models() {
   require_downloader
   # Core includes Turbo, VAE, text encoder, and the 1.7B planner. It is enough
   # for the default iterate workflow: generate, cover, and repaint.
-  "$VENV/bin/acestep-download" --dir "$ROOT/checkpoints"
+  download_checkpoint main
 }
 
 download_standard_models() {
   download_core_models
   # SFT enables polish; base enables extract, lego, complete, and LoRA.
-  "$VENV/bin/acestep-download" --dir "$ROOT/checkpoints" --model acestep-v15-sft --skip-main
-  "$VENV/bin/acestep-download" --dir "$ROOT/checkpoints" --model acestep-v15-base --skip-main
+  download_checkpoint acestep-v15-sft
+  download_checkpoint acestep-v15-base
 }
 
 download_models() {
   download_standard_models
   # XL is optional at runtime but included by the full bootstrap so every
   # profile exposed by Lyre is available after one command.
-  "$VENV/bin/acestep-download" --dir "$ROOT/checkpoints" --model acestep-v15-xl-turbo --skip-main
+  download_checkpoint acestep-v15-xl-turbo
 }
 
 doctor() {
@@ -252,20 +265,20 @@ doctor() {
   fi
   if [[ -f "$ROOT/web/dist/index.html" ]]; then doctor_ok "production web bundle"; else doctor_fail "web bundle is missing; run '$0 build-web'"; fi
 
-  local model label
-  while IFS='|' read -r model label; do
-    if [[ -f "$ROOT/checkpoints/$model/model.safetensors" ]] || \
-      [[ -f "$ROOT/checkpoints/$model/model.safetensors.index.json" ]]; then
-      doctor_ok "$label model"
+  if [[ -x "$VENV/bin/python" ]]; then
+    local reports profile problem
+    if reports="$("$VENV/bin/python" "$ROOT/worker/acestep_worker/settings.py")"; then
+      while IFS='|' read -r profile problem; do
+        if [[ -n "$problem" ]]; then
+          doctor_warn "$profile model: $problem"
+        else
+          doctor_ok "$profile model"
+        fi
+      done <<<"$reports"
     else
-      doctor_warn "$label model is not downloaded"
+      doctor_fail "could not check installed model files"
     fi
-  done <<'EOF'
-acestep-v15-turbo|iterate
-acestep-v15-sft|polish
-acestep-v15-base|studio_ops
-acestep-v15-xl-turbo|quality
-EOF
+  fi
 
   if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
     doctor_ok "$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader | head -n 1)"
@@ -287,7 +300,7 @@ EOF
     return 1
   fi
   echo
-  echo "Required checks passed. Warnings only affect the named optional capabilities."
+  echo "Required checks passed. Warnings identify capabilities that are not ready."
 }
 
 usage() {

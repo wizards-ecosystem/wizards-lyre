@@ -19,6 +19,10 @@ class TakeNotFound(LookupError):
     pass
 
 
+class TakeArtifactEmpty(TakeNotFound):
+    pass
+
+
 class LoraNotFound(LookupError):
     pass
 

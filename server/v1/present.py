@@ -6,10 +6,20 @@ agent contract promises (seed, artifact paths) without forking the queue.
 
 from __future__ import annotations
 
+import stat
+from pathlib import Path
 from typing import Any
 
 from server import storage
 from server.storage.paths import take_dir
+
+
+def available_artifact(path: Path) -> bool:
+    try:
+        info = path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_size > 0
 
 
 def artifact_urls(project_id: str, take_id: str) -> list[str]:
@@ -19,7 +29,7 @@ def artifact_urls(project_id: str, take_id: str) -> list[str]:
     base = f"/v1/artifacts/{project_id}/{take_id}"
     urls: list[str] = []
     for name in ("mix.wav", "mix.mp3", "lyrics.lrc"):
-        if (directory / name).is_file():
+        if available_artifact(directory / name):
             urls.append(f"{base}/{name}")
     return urls
 

@@ -93,6 +93,7 @@ def init_db() -> None:
         _ensure_column(conn, "jobs", "remote_handle", "TEXT")
         _ensure_column(conn, "jobs", "submission_id", "TEXT")
         _ensure_column(conn, "jobs", "retry_of", "TEXT")
+        _ensure_column(conn, "jobs", "render_backend", "TEXT")
         conn.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS jobs_submission "
             "ON jobs (project_id, submission_id) WHERE submission_id IS NOT NULL"

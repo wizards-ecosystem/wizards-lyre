@@ -53,14 +53,22 @@ def _writers_running() -> str | None:
         with closing(sqlite3.connect(db, timeout=5.0)) as conn:
             conn.row_factory = sqlite3.Row
             try:
-                lease = conn.execute(
-                    "SELECT heartbeat_at FROM worker_lease WHERE id = 1"
-                ).fetchone()
-                running = conn.execute(
-                    "SELECT COUNT(*) AS n FROM jobs WHERE status = 'running'"
-                ).fetchone()
-            except sqlite3.OperationalError:
-                lease, running = None, None
+                tables = {
+                    row[0] for row in conn.execute(
+                        "SELECT lower(name) FROM sqlite_master "
+                        "WHERE lower(name) IN ('worker_lease', 'jobs')"
+                    )
+                }
+                lease = (
+                    conn.execute("SELECT heartbeat_at FROM worker_lease WHERE id = 1").fetchone()
+                    if "worker_lease" in tables else None
+                )
+                running = (
+                    conn.execute("SELECT COUNT(*) AS n FROM jobs WHERE status = 'running'").fetchone()
+                    if "jobs" in tables else None
+                )
+            except sqlite3.DatabaseError as exc:
+                raise BackupError("cannot verify that database writers have stopped") from exc
         if lease is not None and not jobs._is_stale(
             lease["heartbeat_at"], jobs.WORKER_LEASE_STALE_AFTER_SEC
         ):
@@ -123,6 +131,8 @@ def create_backup(destination: Path) -> dict[str, Any]:
         raise BackupError(f"{destination} is not empty; choose a new directory")
     db = config.db_path()
     projects = config.projects_dir()
+    if destination.resolve().is_relative_to(projects):
+        raise BackupError("choose a backup directory outside the projects directory")
     keys = keys_path()
     destination.mkdir(parents=True, exist_ok=True)
 
@@ -158,9 +168,13 @@ def _verify(source: Path, record: dict[str, Any]) -> None:
         path = source / "projects" / entry["path"]
         if not path.is_file() or artifacts.sha256_file(path) != entry["sha256"]:
             raise BackupError(f"backup file {entry['path']} is missing or changed")
-    database = record.get("database")
-    if database and artifacts.sha256_file(source / "lyre.db") != database["sha256"]:
-        raise BackupError("the backed-up database does not match backup.json")
+    for field, name in (("database", "lyre.db"), ("api_keys", "api-keys.json")):
+        entry = record.get(field)
+        if entry is None:
+            continue
+        path = source / name
+        if not path.is_file() or artifacts.sha256_file(path) != entry["sha256"]:
+            raise BackupError(f"backup file {name} is missing or changed")
 
 
 def restore_backup(source: Path) -> dict[str, Any]:

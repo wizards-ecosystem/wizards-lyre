@@ -24,10 +24,11 @@ from pathlib import Path
 from typing import Any
 
 from server.generation import artifacts
-from server.storage.errors import TakeNotFound
-from server.storage.paths import _sanitize_component, take_dir
+from server.storage.errors import TakeArtifactEmpty, TakeNotFound
+from server.storage.locks import wait_for_take_selection
+from server.storage.paths import _sanitize_component
 from server.storage.projects import load_plan, load_project
-from server.storage.takes import get_take, list_takes, take_audio_path
+from server.storage.takes import get_take, list_takes, take_audio_path, take_lrc_path
 
 MANIFEST_SCHEMA = "lyre.export-manifest/1"
 
@@ -77,37 +78,38 @@ def _assert_safe_zip_member(name: str) -> str:
     return name
 
 
+def _export_project(project_id: str, take_id: str | None) -> dict:
+    if take_id is None:
+        wait_for_take_selection(project_id)
+    return load_project(project_id)
+
+
 def _selected_take(project_id: str, project: dict, take_id: str | None) -> dict | None:
     """The take to deliver: the named one, else the active one, else None
     (a project nothing has been kept in yet)."""
-    if take_id is not None:
-        try:
-            take = get_take(project_id, take_id)
-        except TakeNotFound as exc:
-            raise ExportError(f"take not found: {take_id}", param="take_id") from exc
-        if take.get("error") is not None:
-            raise ExportError(f"take {take_id} failed and has no audio", param="take_id")
-        return take
-    active = project.get("active_take_id")
-    if not active:
+    selected = take_id if take_id is not None else project.get("active_take_id")
+    if take_id is None and not selected:
         return None
     try:
-        take = get_take(project_id, active)
+        take = get_take(project_id, selected)
     except TakeNotFound as exc:
+        if take_id is not None:
+            raise ExportError(f"take not found: {take_id}", param="take_id") from exc
         raise ExportError(
-            f"the active take {active} is missing; choose another take to export", param="take_id"
+            f"the active take {selected} is missing; choose another take to export", param="take_id"
         ) from exc
+    if take.get("error") is not None:
+        raise ExportError(f"take {selected} failed and cannot be exported", param="take_id")
     return take
 
 
 def _audio_file(project_id: str, take_id: str) -> Path:
     try:
-        path = take_audio_path(project_id, take_id)
+        return take_audio_path(project_id, take_id)
+    except TakeArtifactEmpty as exc:
+        raise ExportError(f"take {take_id}'s audio file is empty", param="take_id") from exc
     except TakeNotFound as exc:
         raise ExportError(f"take {take_id} has no audio file to export", param="take_id") from exc
-    if path.stat().st_size == 0:
-        raise ExportError(f"take {take_id}'s audio file is empty", param="take_id")
-    return path
 
 
 def _plan_members(project_id: str, take: dict | None, include_stems: bool) -> dict[str, Any]:
@@ -123,34 +125,36 @@ def _plan_members(project_id: str, take: dict | None, include_stems: bool) -> di
         files.append(("mix", _assert_safe_zip_member(f"mix{mix.suffix}"), mix, take))
         if mix.suffix == ".mp3":
             unavailable.append(
-                {"role": "mix.wav", "reason": "only an MP3 was stored for this take"}
+                {"role": "mix.wav", "reason": "only an MP3 is available for this take"}
             )
-        lrc = take_dir(project_id, take["id"]) / "lyrics.lrc"
-        if lrc.is_file():
-            files.append(("lrc", "lyrics.lrc", lrc, take))
-        else:
+        try:
+            lrc = take_lrc_path(project_id, take["id"])
+        except TakeArtifactEmpty:
+            unavailable.append({"role": "lrc", "reason": "lyrics file is empty"})
+        except TakeNotFound:
             unavailable.append(
                 {"role": "lrc", "reason": "ACE-Step produced no lyric timestamps for this take"}
             )
+        else:
+            files.append(("lrc", "lyrics.lrc", lrc, take))
     if include_stems:
-        stems = 0
-        for stem_take in list_takes(project_id):
-            if stem_take.get("task_type") not in STEM_TASK_TYPES or stem_take.get("error"):
-                continue
+        stems = [
+            stem for stem in list_takes(project_id)
+            if stem.get("task_type") in STEM_TASK_TYPES and stem.get("error") is None
+        ]
+        for stem_take in stems:
+            stem_id = stem_take["id"]
             try:
-                stem_path = take_audio_path(project_id, stem_take["id"])
-            except TakeNotFound:
-                unavailable.append(
-                    {"role": "stem", "take_id": stem_take["id"], "reason": "audio file missing"}
-                )
+                stem_path = _audio_file(project_id, stem_id)
+            except ExportError as exc:
+                unavailable.append({"role": "stem", "take_id": stem_id, "reason": str(exc)})
                 continue
             track = _sanitize_component(stem_take.get("track_name") or "track", fallback="track")
             name = _assert_safe_zip_member(
-                f"{stem_take['id']}-{stem_take['task_type']}-{track}{stem_path.suffix}"
+                f"{stem_id}-{stem_take['task_type']}-{track}{stem_path.suffix}"
             )
             files.append(("stem", name, stem_path, stem_take))
-            stems += 1
-        if stems == 0:
+        if not stems:
             unavailable.append({"role": "stem", "reason": "no extract or lego takes"})
     else:
         unavailable.append({"role": "stem", "reason": "not requested"})
@@ -193,21 +197,24 @@ def _member(
         "path": name,
         "role": role,
         "take_id": take_id,
-        "bytes": path.stat().st_size if path is not None else len(data),
-        "sha256": artifacts.sha256_file(path)
-        if path is not None
-        else "sha256:" + hashlib.sha256(data).hexdigest(),
     }
-    if path is not None and path.suffix in (".wav", ".mp3"):
+    if path is None:
+        entry.update(bytes=len(data), sha256="sha256:" + hashlib.sha256(data).hexdigest())
+    elif path.suffix in (".wav", ".mp3"):
         described = artifacts.describe_file(path)
-        entry.update(
-            format=described["format"],
-            media_type=described["media_type"],
-            sample_rate=described["sample_rate"],
-            channels=described["channels"],
-            frames=described["frames"],
-            duration_sec=described["duration_sec"],
-        )
+        for key in (
+            "bytes",
+            "sha256",
+            "format",
+            "media_type",
+            "sample_rate",
+            "channels",
+            "frames",
+            "duration_sec",
+        ):
+            entry[key] = described[key]
+    else:
+        entry.update(bytes=path.stat().st_size, sha256=artifacts.sha256_file(path))
     return entry
 
 
@@ -233,7 +240,7 @@ def build_export_manifest(
     """The manifest the ZIP would carry, without building the ZIP. Member
     hashes are computed from the files on disk (project.json and plan.json
     as they would be serialized)."""
-    project = load_project(project_id)
+    project = _export_project(project_id, take_id)
     take = _selected_take(project_id, project, take_id)
     plan = _plan_members(project_id, take, include_stems)
     members = [
@@ -258,7 +265,7 @@ def build_export_zip(
     as a stem (reviewer-flagged). Audio members are added with
     `ZipFile.write()`, which streams each file in chunks rather than holding
     a second full copy in memory."""
-    project = load_project(project_id)
+    project = _export_project(project_id, take_id)
     take = _selected_take(project_id, project, take_id)
     plan = _plan_members(project_id, take, include_stems)
     members: list[dict] = []

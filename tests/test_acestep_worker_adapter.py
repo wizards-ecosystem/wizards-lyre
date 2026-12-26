@@ -1605,6 +1605,33 @@ def test_api_mismatch_raises_worker_unavailable_not_a_crash(
         acestep_worker.run_job(job=job, plan=plan, take_id="t4", take_dir=tmp_path / "take4")
 
 
+def test_worker_refuses_partial_shards_before_loading(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = tmp_path / "checkpoints"
+    monkeypatch.setattr(acestep_worker.settings, "CHECKPOINTS_ROOT", root)
+    settings = acestep_worker.settings
+    for name in (*settings.DIT_CHECKPOINTS.values(), *settings.SHARED_CHECKPOINTS):
+        directory = root / name
+        directory.mkdir(parents=True)
+        (directory / "config.json").write_text("{}", encoding="utf-8")
+        if name != settings.DIT_CHECKPOINTS["quality"]:
+            (directory / "model.safetensors").write_bytes(b"x")
+    (root / "acestep-v15-xl-turbo" / "model.safetensors.index.json").write_text(
+        '{"weight_map":{"a":"model-00001-of-00002.safetensors",'
+        '"b":"model-00002-of-00002.safetensors"}}',
+        encoding="utf-8",
+    )
+    (root / "acestep-v15-xl-turbo" / "model-00001-of-00002.safetensors").write_bytes(b"x")
+
+    def should_not_import() -> None:
+        pytest.fail("model backend imported for an incomplete download")
+
+    monkeypatch.setattr(acestep_worker.loading, "_import_acestep", should_not_import)
+    with pytest.raises(acestep_worker.WorkerUnavailable, match="model files incomplete"):
+        acestep_worker.loading._ensure_loaded("quality")
+
+
 def test_initialize_worker_preloads_default_iterate_dit_and_lm(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2382,3 +2409,43 @@ def test_instrumental_takes_skip_alignment_scoring_and_lrc(
     assert "handler.get_lyric_score" not in names
     assert "handler.get_lyric_timestamp" not in names
     assert meta["score"] is None and lrc is None
+
+
+def test_worker_reports_partial_model_load_and_later_recovery(api_client, tmp_path, monkeypatch):
+    from worker import run_worker
+
+    monkeypatch.setenv("LYRE_WORKER", "acestep")
+    root = tmp_path / "checkpoints"
+    monkeypatch.setattr(acestep_worker.settings, "CHECKPOINTS_ROOT", root)
+    names = (acestep_worker.DIT_CHECKPOINTS["iterate"], *acestep_worker.settings.SHARED_CHECKPOINTS)
+    for name in names:
+        part = root / name
+        part.mkdir(parents=True)
+        (part / "config.json").write_text("{}")
+        (part / "model.safetensors").write_bytes(b"x")
+    assert acestep_worker.settings.profile_files("iterate")["state"] == "present"
+    log = []
+    _install_fake_acestep(monkeypatch, log, lm_init_result=("lm checkpoint not found", False))
+    initial = run_worker._startup_readiness()
+    assert not initial[0] and "lm checkpoint not found" in initial[1]
+    run_worker._refresh_published_state(*initial)
+    health = api_client.get("/v1/health").json()
+    assert not health["ready"] and "lm checkpoint not found" in health["gpu"]
+    assert health["backend"] == "acestep" and health["dit_loaded"] == "iterate"
+    assert run_worker.jobs.get_worker_capability("iterate") == (False, initial[1])
+
+    handler = acestep_worker._STATE["handler"]
+    _install_fake_acestep(monkeypatch, log)
+    recovered = run_worker._startup_readiness()
+    assert recovered[0] and acestep_worker._STATE["handler"] is handler
+    run_worker._refresh_published_state(*initial)
+    assert api_client.get("/v1/health").json()["ready"]
+    assert run_worker.jobs.get_worker_capability("iterate") == (True, None)
+
+    _install_fake_acestep(monkeypatch, log, handler_init_result=("no model weights", False))
+    with pytest.raises(acestep_worker.WorkerUnavailable, match="no model weights"):
+        acestep_worker._ensure_loaded("polish")
+    run_worker._refresh_published_state(*recovered)
+    health = api_client.get("/v1/health").json()
+    assert not health["ready"] and health["dit_loaded"] is None
+    assert run_worker.jobs.get_worker_capability("iterate")[0] is False

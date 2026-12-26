@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 from typing import Annotated, Any
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, File, Header, Response, UploadFile
 from fastapi.responses import FileResponse
@@ -47,7 +48,7 @@ from server.v1.models import (
     TakePatch,
     UploadCreated,
 )
-from server.v1.present import job_object
+from server.v1.present import available_artifact, job_object
 from server.v1.songs import create_song as queue_song
 
 router = APIRouter(prefix="/v1")
@@ -389,14 +390,15 @@ def export_manifest(
 ) -> dict[str, Any]:
     """The export's `manifest.json` without the archive (SPEC.md sec 16.6):
     which take, its provenance, and every file's size and sha256. Fetch the
-    ZIP from `export_url`."""
+    ZIP for the selected take from `export_url`. Project, plan, and optional
+    stems still reflect the time of download."""
     manifest = storage.build_export_manifest(
         project_id, include_stems=include_stems, take_id=take_id
     )
-    query = f"include_stems={str(include_stems).lower()}"
-    if take_id:
-        query += f"&take_id={take_id}"
-    manifest["export_url"] = f"/v1/projects/{project_id}/export?{query}"
+    query = {"include_stems": str(include_stems).lower()}
+    if manifest["take"] is not None:
+        query["take_id"] = manifest["take"]["id"]
+    manifest["export_url"] = f"/v1/projects/{project_id}/export?{urlencode(query)}"
     return manifest
 
 
@@ -527,10 +529,9 @@ def retry_job(
 def _artifact(project_id: str, take_id: str, name: str, media_type: str) -> FileResponse:
     storage.load_project(project_id)
     candidate = storage.take_dir(project_id, take_id) / name
-    if not candidate.is_file():
-        raise storage.TakeNotFound(take_id)
-    # Resolve through the jail so a symlink inside the take cannot escape.
     path = storage._jail(storage.config.projects_dir(), candidate)
+    if not available_artifact(path):
+        raise storage.TakeNotFound(take_id)
     return FileResponse(path, media_type=media_type, filename=name)
 
 
@@ -544,6 +545,7 @@ _FILE: dict[int | str, dict[str, Any]] = {
 
 
 @router.get("/artifacts/{project_id}/{take_id}/mix.wav", responses=_FILE)
+@router.head("/artifacts/{project_id}/{take_id}/mix.wav", response_class=Response)
 def artifact_wav(
     project_id: str,
     take_id: str,
@@ -553,6 +555,7 @@ def artifact_wav(
 
 
 @router.get("/artifacts/{project_id}/{take_id}/mix.mp3", responses=_FILE)
+@router.head("/artifacts/{project_id}/{take_id}/mix.mp3", response_class=Response)
 def artifact_mp3(
     project_id: str,
     take_id: str,
@@ -562,6 +565,7 @@ def artifact_mp3(
 
 
 @router.get("/artifacts/{project_id}/{take_id}/lyrics.lrc", responses=_FILE)
+@router.head("/artifacts/{project_id}/{take_id}/lyrics.lrc", response_class=Response)
 def artifact_lrc(
     project_id: str,
     take_id: str,

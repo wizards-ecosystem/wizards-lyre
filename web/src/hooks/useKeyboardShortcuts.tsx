@@ -68,7 +68,8 @@ export function useKeyboardShortcuts({
       if (isTextEntryFocused()) return;
 
       if (key === "g" || key === "G") {
-        if (!busy) generate();
+        if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+        if (!busy && !event.defaultPrevented && !event.isComposing) generate();
         return;
       }
 

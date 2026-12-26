@@ -29,12 +29,14 @@ def free_disk_bytes() -> int | None:
     return jobs.free_disk_bytes()
 
 
-def _rendered_profiles() -> set[str]:
+def _rendered_profiles(backend: str) -> set[str]:
     """Profiles at least one job has completed on: the only evidence Lyre
     has that a profile's weights load and render."""
     with closing(jobs._connect()) as conn:
         rows = conn.execute(
-            "SELECT DISTINCT dit_profile FROM jobs WHERE status = 'done' AND action != 'train_lora'"
+            "SELECT DISTINCT dit_profile FROM jobs "
+            "WHERE status = 'done' AND action != 'train_lora' AND render_backend = ?",
+            (backend,),
         ).fetchall()
     return {row["dit_profile"] for row in rows}
 
@@ -89,13 +91,9 @@ def profile_report(dit_profile: str, worker: dict[str, Any], rendered: set[str])
     capability = jobs.get_worker_capability(dit_profile)
     supported: bool | None = None if capability is None else capability[0]
     reason = None if capability is None else capability[1]
-    if files["state"] in ("missing", "incomplete"):
+    if problem := files.get("reason"):
         supported = False
-        missing = [part["name"] for part in files["parts"] if part["state"] != "present"]
-        reason = (
-            f"model files {files['state']}: {', '.join(missing)}. Download them with "
-            "./scripts/lyre setup (see docs/INSTALLATION.md)."
-        )
+        reason = problem
     return {
         "id": dit_profile,
         "label": info["label"],
@@ -115,7 +113,7 @@ def profile_report(dit_profile: str, worker: dict[str, Any], rendered: set[str])
 
 def capabilities() -> dict[str, Any]:
     worker = worker_state()
-    rendered = _rendered_profiles()
+    rendered = _rendered_profiles(worker["backend"])
     free = free_disk_bytes()
     return {
         "schema": "lyre.capabilities/1",

@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import threading
 import time
 import uuid
@@ -115,7 +116,38 @@ def _request_hash(body: dict[str, Any]) -> str:
     return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def enqueue_job(project_id: str, body: dict[str, Any], *, retry_of: str | None = None) -> dict:
+def _existing_submission(
+    conn: sqlite3.Connection, project_id: str, submission_id: str | None, body: dict[str, Any]
+) -> dict | None:
+    if conn.execute(
+        "SELECT 1 FROM project_deletions WHERE project_id = ?", (project_id,)
+    ).fetchone():
+        raise JobError(f"project is being deleted: {project_id}")
+    if submission_id is None:
+        return None
+    row = conn.execute(
+        "SELECT * FROM jobs WHERE project_id = ? AND submission_id = ?", (project_id, submission_id)
+    ).fetchone()
+    if row is None:
+        return None
+    stored = json.loads(row["payload_json"]).get("submission") or {}
+    if stored.get("request_hash") != _request_hash(body):
+        raise SubmissionConflict(
+            f"submission_id {submission_id!r} already names a different request "
+            f"in this project (job {row['id']})"
+        )
+    return _row_to_dict(row)
+
+
+def enqueue_job(
+    project_id: str,
+    body: dict[str, Any],
+    *,
+    retry_of: str | None = None,
+    replace_held: bool = False,
+    frozen_creation: dict[str, Any] | None = None,
+    frozen_resolved: dict[str, Any] | None = None,
+) -> dict:
     """Validate a job body and insert it `queued`, with its frozen creation
     input and submission record (SPEC.md sec 16.4), before returning.
 
@@ -133,6 +165,14 @@ def enqueue_job(project_id: str, body: dict[str, Any], *, retry_of: str | None =
         )
 
     action = body.get("action")
+    if action == "train_lora" and isinstance(body.get("name"), str):
+        body = {**body, "name": body["name"].strip()}
+    if submission_id is not None:
+        with closing(_connect()) as conn:
+            conn.execute("BEGIN")
+            replay = _existing_submission(conn, project_id, submission_id, body)
+            if replay is not None:
+                return replay
     if action in PHASE_GATED_ACTIONS:
         raise JobError(
             f"action '{action}' is not available yet (SPEC.md sec 12: gated "
@@ -181,14 +221,15 @@ def enqueue_job(project_id: str, body: dict[str, Any], *, retry_of: str | None =
         _check_worker_capability(dit_profile)
     _resolve_source_audio(project_id, action, body)
     track_name = _resolve_track_name(action, body)
-    creation_record = _resolve_creation(storage.load_plan(project_id), action, body)
+    creation_record = frozen_creation
+    if creation_record is None:
+        creation_record = _resolve_creation(storage.load_plan(project_id), action, body)
     if creation_record is not None:
         _check_free_disk()
     if action == "train_lora":
         name = body.get("name")
-        if not isinstance(name, str) or not name.strip():
+        if not isinstance(name, str) or not name:
             raise JobError("action 'train_lora' requires a non-empty name")
-        body["name"] = name.strip()
         # worker/run_worker.py publishes whether the active backend actually
         # has a `train_lora` implementation. Same fail-open semantics as
         # _check_worker_capability elsewhere: unknown/stale capability still
@@ -234,31 +275,23 @@ def enqueue_job(project_id: str, body: dict[str, Any], *, retry_of: str | None =
         # (reviewer-flagged; see begin_project_deletion's docstring for the
         # other half of this race).
         conn.execute("BEGIN IMMEDIATE")
-        deleting = conn.execute(
-            "SELECT 1 FROM project_deletions WHERE project_id = ?", (project_id,)
-        ).fetchone()
-        if deleting is not None:
-            conn.rollback()
-            raise JobError(f"project is being deleted: {project_id}")
-        if submission_id is not None:
-            existing = conn.execute(
-                "SELECT id, payload_json FROM jobs WHERE project_id = ? AND submission_id = ?",
-                (project_id, submission_id),
-            ).fetchone()
-            if existing is not None:
-                conn.rollback()
-                stored = json.loads(existing["payload_json"]).get("submission") or {}
-                if stored.get("request_hash") != payload["submission"]["request_hash"]:
-                    raise SubmissionConflict(
-                        f"submission_id {submission_id!r} already names a different request "
-                        f"in this project (job {existing['id']})"
-                    )
-                return get_job(existing["id"])
+        replay = _existing_submission(conn, project_id, submission_id, body)
+        if replay is not None:
+            return replay
+        if replace_held:
+            held = conn.execute(
+                "UPDATE jobs SET status = 'cancelled', error = NULL, take_id = NULL, "
+                "cancel_requested = 1, updated_at = ? "
+                "WHERE id = ? AND project_id = ? AND status = 'queued' AND stage = ?",
+                (now, retry_of, project_id, NEEDS_CONFIRMATION),
+            )
+            if held.rowcount != 1:
+                raise JobError("job is no longer held for confirmation", param="job_id")
         conn.execute(
             "INSERT INTO jobs (id, project_id, action, dit_profile, status, payload_json, "
             "take_id, error, created_at, updated_at, heartbeat_at, attempts, "
-            "submission_id, retry_of) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "submission_id, retry_of, resolved_json) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 job_id,
                 project_id,
@@ -274,6 +307,7 @@ def enqueue_job(project_id: str, body: dict[str, Any], *, retry_of: str | None =
                 0,
                 submission_id,
                 retry_of,
+                json.dumps(frozen_resolved) if frozen_resolved is not None else None,
             ),
         )
         conn.commit()
@@ -553,15 +587,16 @@ def reclaim_stale_jobs(stale_after: float = STALE_AFTER_SEC) -> list[str]:
     instead of retried forever. Called at worker startup and on every poll
     (see `worker/run_worker.py`).
 
-    Note: a take directory the crashed attempt had already allocated (before
-    its heartbeat went stale) is not tracked here and is left on disk; only
-    the job's queue state is recovered.
+    Before failing a final generate attempt, reconcile any take already published
+    locally. A staging directory is not a published take.
     """
     reclaimed: list[str] = []
+    final_attempts: list[tuple[str, str, str | None, str]] = []
     with closing(_connect()) as conn:
         conn.execute("BEGIN IMMEDIATE")
         rows = conn.execute(
-            "SELECT id, attempts, heartbeat_at, updated_at, cancel_requested, remote_handle "
+            "SELECT id, project_id, action, attempt_token, attempts, heartbeat_at, updated_at, "
+            "cancel_requested, remote_handle "
             "FROM jobs WHERE status = 'running'"
         ).fetchall()
         for row in rows:
@@ -581,30 +616,26 @@ def reclaim_stale_jobs(stale_after: float = STALE_AFTER_SEC) -> list[str]:
                 reclaimed.append(row["id"])
                 continue
 
+            error = None
             if row["remote_handle"]:
-                # SPEC.md sec 16.5: never resubmit an uncertain remote
-                # render on our own. The user may retry explicitly.
-                conn.execute(
-                    "UPDATE jobs SET status = 'error', error = ?, attempt_token = NULL, "
-                    "updated_at = ? WHERE id = ?",
-                    (
-                        f"the worker stopped while Remote GPU job {row['remote_handle']} was "
-                        "rendering, so its outcome is unknown. Lyre does not resubmit it on "
-                        "its own: Retry starts a new render, which may repeat paid compute.",
-                        _now(),
-                        row["id"],
-                    ),
+                error = (
+                    f"the worker stopped while Remote GPU job {row['remote_handle']} was "
+                    "rendering, so its outcome is unknown. Lyre does not resubmit it on "
+                    "its own: Retry starts a new render, which may repeat paid compute."
                 )
             elif row["attempts"] >= MAX_ATTEMPTS:
+                error = (
+                    f"worker heartbeat lost after {row['attempts']} attempt(s); "
+                    "the worker process likely crashed"
+                )
+            if error is not None:
+                if row["action"] in GENERATE_SHAPED:
+                    final_attempts.append((row["project_id"], row["id"], row["attempt_token"], error))
+                    continue
                 conn.execute(
                     "UPDATE jobs SET status = 'error', error = ?, attempt_token = NULL, "
                     "updated_at = ? WHERE id = ?",
-                    (
-                        f"worker heartbeat lost after {row['attempts']} attempt(s); "
-                        "the worker process likely crashed",
-                        _now(),
-                        row["id"],
-                    ),
+                    (error, _now(), row["id"]),
                 )
             else:
                 # A new attempt token is issued at the next claim; clearing
@@ -616,6 +647,12 @@ def reclaim_stale_jobs(stale_after: float = STALE_AFTER_SEC) -> list[str]:
                 )
             reclaimed.append(row["id"])
         conn.commit()
+    if final_attempts:
+        from server.jobs.runner import settle_final_attempt
+
+        for project_id, job_id, token, error in final_attempts:
+            if settle_final_attempt(project_id, job_id, token, stale_after, error):
+                reclaimed.append(job_id)
     return reclaimed
 
 
@@ -686,17 +723,18 @@ def finish_done(
     take_id: str | None = None,
     lora_id: str | None = None,
     attempt_token: str | None = None,
+    render_backend: str | None = None,
 ) -> bool:
     """Mark a running job `done` unless cancel won the race. Returns False
     when `cancel_requested` is set, the job is no longer `running`, or (with
     `attempt_token`) another attempt owns it, so the caller can drop the
     audio instead of publishing it."""
     query = (
-        "UPDATE jobs SET status = 'done', take_id = ?, lora_id = ?, error = NULL, "
+        "UPDATE jobs SET status = 'done', take_id = ?, lora_id = ?, render_backend = ?, error = NULL, "
         "stage = 'writing_take', updated_at = ? "
         "WHERE id = ? AND status = 'running' AND cancel_requested = 0"
     )
-    args: tuple = (take_id, lora_id, _now(), job_id)
+    args: tuple = (take_id, lora_id, render_backend, _now(), job_id)
     if attempt_token is not None:
         query += " AND attempt_token = ?"
         args = (*args, attempt_token)
@@ -864,26 +902,12 @@ def retry_job(job_id: str) -> dict:
         )
     body = {key: payload[key] for key in _REQUEST_FIELDS if key in payload}
     if held:
-        mark_cancelled(job_id)
-        return enqueue_job(original["project_id"], body, retry_of=job_id)
+        return enqueue_job(original["project_id"], body, retry_of=job_id, replace_held=True)
 
-    retried = enqueue_job(original["project_id"], body, retry_of=job_id)
-    frozen = payload.get("creation")
-    with closing(_connect()) as conn:
-        row = conn.execute(
-            "SELECT payload_json FROM jobs WHERE id = ?", (retried["id"],)
-        ).fetchone()
-        new_payload = json.loads(row["payload_json"])
-        if frozen is not None:
-            new_payload["creation"] = frozen
-        conn.execute(
-            "UPDATE jobs SET payload_json = ?, resolved_json = ? "
-            "WHERE id = ? AND status = 'queued'",
-            (
-                json.dumps(new_payload),
-                json.dumps(original["resolved"]) if original.get("resolved") else None,
-                retried["id"],
-            ),
-        )
-        conn.commit()
-    return get_job(retried["id"])
+    return enqueue_job(
+        original["project_id"],
+        body,
+        retry_of=job_id,
+        frozen_creation=payload.get("creation"),
+        frozen_resolved=original.get("resolved"),
+    )

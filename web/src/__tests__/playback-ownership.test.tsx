@@ -7,11 +7,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeTake } from "../test/mockServer";
 import { renderOpenedProject, type OpenedProject } from "../test/renderApp";
 
-const waveform = vi.hoisted(() => ({ playPause: vi.fn(() => Promise.resolve()) }));
+const waveform = vi.hoisted(() => ({
+  playPause: vi.fn(() => Promise.resolve()),
+  media: null as HTMLAudioElement | null,
+}));
 
 vi.mock("wavesurfer.js", () => ({
   default: {
-    create: () => ({ on: () => {}, destroy: () => {}, playPause: waveform.playPause }),
+    create: ({ container }: { container: HTMLElement }) => {
+      const host = document.createElement("div");
+      const media = document.createElement("audio");
+      host.attachShadow({ mode: "open" }).append(media);
+      container.append(host);
+      waveform.media = media;
+      return {
+        on: () => {},
+        destroy: () => host.remove(),
+        getMediaElement: () => media,
+        playPause: waveform.playPause,
+      };
+    },
   },
 }));
 vi.mock("wavesurfer.js/plugins/regions", () => ({
@@ -86,6 +101,7 @@ afterEach(() => {
     if (descriptor) Object.defineProperty(HTMLMediaElement.prototype, name, descriptor);
   }
   waveform.playPause.mockClear();
+  waveform.media = null;
 });
 
 function takeRows(): HTMLElement[] {
@@ -107,6 +123,39 @@ describe("Playback ownership (SPEC.md sec 16.6)", () => {
     fireEvent.click(within(second).getByRole("button", { name: "Play take take-02" }));
     expect(rowAudio(second).paused).toBe(false);
     expect(rowAudio(first).paused).toBe(true);
+  });
+
+  it("hands playback between a take and its connected shadow-root waveform", async () => {
+    app = await renderOpenedProject();
+    const row = takeRows()[0];
+    fireEvent.click(row);
+    await waitFor(() => expect(waveform.media?.isConnected).toBe(true));
+    const media = waveform.media!;
+    expect(media.getRootNode()).toBeInstanceOf(ShadowRoot);
+    await act(() => media.play());
+
+    fireEvent.click(within(row).getByRole("button", { name: "Play take take-01" }));
+    expect(media.paused).toBe(true);
+    expect(rowAudio(row).paused).toBe(false);
+
+    await act(() => media.play());
+    expect(media.paused).toBe(false);
+    expect(rowAudio(row).paused).toBe(true);
+    expect(waveform.media).toBe(media);
+    expect(app.server.requests.some((r) => r.url.endsWith("/active_take"))).toBe(false);
+  });
+
+  it("ignores playback events from the previous waveform after switching takes", async () => {
+    app = await renderOpenedProject();
+    const [first, second] = takeRows();
+    fireEvent.click(first);
+    await waitFor(() => expect(waveform.media?.isConnected).toBe(true));
+    const previous = waveform.media!;
+    fireEvent.click(within(second).getByRole("button", { name: "Play take take-02" }));
+    await waitFor(() => expect(waveform.media).not.toBe(previous));
+    expect(previous.isConnected).toBe(false);
+    await act(() => previous.play());
+    expect(rowAudio(second).paused).toBe(false);
   });
 
   it("keeps the download link when a preview fails to load", async () => {

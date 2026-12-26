@@ -91,6 +91,8 @@ export function usePlanAutosave({
   const pendingSaveRef = useRef<{ projectId: string; plan: Plan } | null>(null);
   const inFlightRef = useRef(0);
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
+  const ownedDraft = useRef<LocalDraft | null>(null);
+  const conflicted = useRef<typeof pendingSaveRef.current>(null);
   const lastSaveOutcomeRef = useRef<Promise<void>>(Promise.resolve());
   // The plan revision the server last reported for the open project.
   const revisionRef = useRef<{ projectId: string; revision: number | null } | null>(null);
@@ -102,6 +104,22 @@ export function usePlanAutosave({
   /** Called whenever a plan arrives from the server (load, refresh, save). */
   function setServerRevision(projectId: string, revision: number | null | undefined): void {
     revisionRef.current = { projectId, revision: revision ?? null };
+  }
+
+  function planReadAdmission(projectId: string) {
+    const atRequest = revisionRef.current;
+    return (incoming: number | undefined) => {
+      const latest = revisionRef.current;
+      if (latest === atRequest || latest?.projectId !== projectId || latest.revision === null) {
+        return true;
+      }
+      return incoming != null && incoming >= latest.revision;
+    };
+  }
+
+  function rememberDraft(draft: LocalDraft) {
+    ownedDraft.current = draft;
+    writeLocalDraft(draft);
   }
 
   function cancelRetry(): void {
@@ -142,13 +160,17 @@ export function usePlanAutosave({
         // Re-read: an edit may have claimed the slot while this was in flight
         // (TypeScript still sees the null assigned above).
         const newer = pendingSaveRef.current as { projectId: string; plan: Plan } | null;
+        const owner = ownedDraft.current;
+        const stillOwns = owner?.projectId === pending.projectId &&
+          owner.plan === (newer ?? pending).plan &&
+          JSON.stringify(readLocalDraft(pending.projectId)) === JSON.stringify(owner);
         if (newer === null) {
-          clearLocalDraft(pending.projectId);
+          if (stillOwns) clearLocalDraft(pending.projectId);
+          ownedDraft.current = null;
           setSaveState("saved");
           onSaved?.(pending.projectId, saved);
-        } else {
-          // A newer edit is waiting; keep its draft current with the new base.
-          writeLocalDraft({
+        } else if (stillOwns) {
+          rememberDraft({
             ...newer,
             baseRevision: saved.revision ?? null,
             savedAt: Date.now(),
@@ -162,6 +184,7 @@ export function usePlanAutosave({
           pendingSaveRef.current = pending;
         }
         if (err instanceof ApiError && err.status === 409) {
+          conflicted.current = pending;
           setSaveState("conflict");
           setRetrying(false);
         } else if (err instanceof ApiError && err.status < 500) {
@@ -195,7 +218,7 @@ export function usePlanAutosave({
       saveTimeoutRef.current = null;
     }
     cancelRetry();
-    if (pendingSaveRef.current) {
+    if (pendingSaveRef.current && pendingSaveRef.current !== conflicted.current) {
       await enqueueSave();
     } else {
       await lastSaveOutcomeRef.current;
@@ -219,7 +242,7 @@ export function usePlanAutosave({
     onPlanChange(plan);
 
     pendingSaveRef.current = { projectId: target, plan };
-    writeLocalDraft({
+    rememberDraft({
       projectId: target,
       plan,
       baseRevision: baseRevision(target),
@@ -242,18 +265,37 @@ export function usePlanAutosave({
     return enqueueSave();
   }
 
-  /** Resolve a 409: keep this edit (write it over the newer plan, which the
-   *  user has now chosen to do) or drop it for the saved plan. */
-  async function resolveConflict(choice: "keep-mine" | "use-saved"): Promise<void> {
+  function keepConflictingEdit(): Promise<void> {
     cancelRetry();
-    if (choice === "keep-mine") {
-      await enqueueSave({ force: true });
-      return;
-    }
+    return enqueueSave({ force: true });
+  }
+
+  function savedChoice(projectId: string) {
     const pending = pendingSaveRef.current;
-    pendingSaveRef.current = null;
-    if (pending) clearLocalDraft(pending.projectId);
-    setSaveState("idle");
+    const outcome = lastSaveOutcomeRef.current;
+    const owner = ownedDraft.current;
+    const current = () => pending !== null && conflicted.current === pending && pending.projectId === projectId &&
+      pendingSaveRef.current === pending && lastSaveOutcomeRef.current === outcome &&
+      inFlightRef.current === 0;
+    return {
+      current,
+      accept() {
+        if (!current()) return false;
+        cancelRetry();
+        if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+        saveTimeoutRef.current = null;
+        pendingSaveRef.current = null;
+        conflicted.current = null;
+        lastSaveOutcomeRef.current = Promise.resolve();
+        if (owner?.projectId === projectId && owner.plan === pending?.plan &&
+            JSON.stringify(readLocalDraft(projectId)) === JSON.stringify(owner)) {
+          clearLocalDraft(projectId);
+        }
+        ownedDraft.current = null;
+        setSaveState("idle");
+        return true;
+      },
+    };
   }
 
   /** True while an edit is waiting, being retried, or in flight: a refresh
@@ -301,10 +343,13 @@ export function usePlanAutosave({
     savePlan,
     flushPendingPlanSave,
     retryNow,
-    resolveConflict,
+    keepConflictingEdit,
+    savedChoice,
     hasPendingEdit,
     flushOnUnload,
+    savedPlanRevision: baseRevision,
     setServerRevision,
+    planReadAdmission,
     reset,
   };
 }

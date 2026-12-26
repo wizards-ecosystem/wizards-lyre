@@ -131,10 +131,13 @@ def _current_readiness(startup_ready: bool, startup_message: str) -> tuple[bool,
     live = getattr(module, "current_readiness", None)
     if live is not None:
         return live()
-    get_loaded = getattr(module, "get_loaded_dit_profile", None)
-    loaded_dit_profile = get_loaded() if get_loaded is not None else None
-    if loaded_dit_profile is not None:
-        return True, f"worker: '{loaded_dit_profile}' DiT + LM currently loaded"
+    get_ready = getattr(module, "get_ready_dit_profile", None)
+    get_profile = get_ready or getattr(module, "get_loaded_dit_profile", None)
+    profile = get_profile() if get_profile is not None else None
+    if profile is not None:
+        return True, f"worker: '{profile}' DiT + LM currently loaded"
+    if get_ready is not None and startup_ready:
+        return False, "worker: no complete DiT + LM pair is currently loaded"
     return startup_ready, startup_message
 
 

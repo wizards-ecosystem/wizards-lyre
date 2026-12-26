@@ -16,7 +16,7 @@
 //     implementation is a no-op stub that never flips `paused`.
 //   - a fetch wrapper adding POST /api/projects/{id}/active_take, which the
 //     shared mock backend does not implement.
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { makeTakes, PROJECT_ID, type MockLyreServer } from "../test/mockServer";
@@ -191,6 +191,28 @@ describe("Keyboard shortcuts (SPEC.md sec 12 Phase 5)", () => {
     fireEvent.keyDown(window, { key: "g" });
     await waitFor(() => expect(jobsPost("generate")).toHaveLength(1));
     expect(jobsPost("generate")[0].body).toEqual({ action: "generate", seed: -1 });
+  });
+
+  it.each([
+    ["Ctrl", { ctrlKey: true }],
+    ["Cmd", { metaKey: true }],
+    ["Alt", { altKey: true }],
+    ["held", { repeat: true }],
+    ["IME", { isComposing: true }],
+    ["already handled", {}],
+  ] as const)("does not submit a render for %s G", async (label, options) => {
+    app = await renderOpenedProject();
+    const key = new KeyboardEvent("keydown", {
+      key: "g",
+      bubbles: true,
+      cancelable: true,
+      ...options,
+    });
+    if (label === "already handled") key.preventDefault();
+    await act(async () => {
+      fireEvent(window, key);
+    });
+    expect(jobsPost("generate")).toHaveLength(0);
   });
 
   it("Space toggles play/pause for the selected take", async () => {

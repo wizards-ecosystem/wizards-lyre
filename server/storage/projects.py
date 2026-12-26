@@ -15,7 +15,7 @@ from collections.abc import Callable
 from server import config
 from server.generation import brief as creation
 from server.storage import jsonio
-from server.storage.errors import PlanRevisionConflict, ProjectNotFound
+from server.storage.errors import PlanRevisionConflict, ProjectNotFound, TakeNotFound
 from server.storage.locks import _project_lock
 from server.storage.paths import (
     _now,
@@ -108,12 +108,16 @@ def list_projects() -> list[dict]:
         if not entry.is_dir():
             continue
         pj = entry / "project.json"
-        if not pj.exists():
-            continue
         try:
             data = jsonio._read_json(pj)
-        except json.JSONDecodeError:
+        except (FileNotFoundError, json.JSONDecodeError):
             continue
+        except PermissionError:
+            try:
+                pj.stat()
+            except FileNotFoundError:
+                continue
+            raise
         out.append(
             {
                 "id": data["id"],
@@ -284,7 +288,13 @@ def patch_project(project_id: str, patch: dict) -> dict:
 
 
 def set_active_take(project_id: str, take_id: str) -> dict:
+    from server.storage.takes import take_audio_path
+
     def mutate(project: dict) -> None:
+        try:
+            take_audio_path(project_id, take_id)
+        except TakeNotFound as exc:
+            raise ValueError(f"take has no available audio, cannot set active: {take_id}") from exc
         project["active_take_id"] = take_id
 
     return _update_project(project_id, mutate)

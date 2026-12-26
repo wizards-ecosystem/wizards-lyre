@@ -433,3 +433,52 @@ def test_cancel_after_claim_never_enters_the_worker(
     _run_train_lora_job(training["id"], project["id"], {"action": "train_lora"})
     assert jobs_module.get_job(training["id"])["status"] == "cancelled"
     assert called == []
+
+
+def test_stable_artifact_metadata_matches_get(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from server import api_keys, storage
+    from server.mcp import service
+    from server.mcp.client import bind_call, unbind_call
+
+    project = client.post("/api/projects", json={"title": "Delivery"}).json()["id"]
+    posted = client.post(f"/api/projects/{project}/jobs", json={"action": "generate"})
+    done = wait_for_job(client, posted.json()["id"])
+    take = done["take_id"]
+    root = storage.take_dir(project, take)
+    (root / "mix.mp3").write_bytes(b"mock-mp3")
+    (root / "lyrics.lrc").write_text("[00:00.00]hi", encoding="utf-8")
+    for name in ("mix.wav", "mix.mp3", "lyrics.lrc"):
+        url = f"/v1/artifacts/{project}/{take}/{name}"
+        response = client.get(url)
+        assert response.status_code == 200
+        head = client.head(url)
+        assert head.status_code == 200, (url, head.status_code, head.headers)
+        assert head.content == b""
+        assert int(head.headers["content-length"]) == len(response.content)
+    (root / "lyrics.lrc").unlink()
+    assert client.head(f"/v1/artifacts/{project}/{take}/lyrics.lrc").status_code == 404
+
+    wav_url = f"/v1/artifacts/{project}/{take}/mix.wav"
+    (root / "mix.mp3").write_bytes(b"")
+    assert client.get(f"/v1/jobs/{done['id']}").json()["artifacts"] == [wav_url]
+    monkeypatch.setenv("LYRE_REQUIRE_AUTH", "1")
+    assert client.head(wav_url).status_code == 401
+    _, write_key = api_keys.create_key("synthetic writer", ["write"])
+    assert client.head(wav_url, headers={"Authorization": f"Bearer {write_key}"}).status_code == 403
+    _, read_key = api_keys.create_key("synthetic reader", ["read"])
+    token = bind_call(read_key)
+    try:
+        report = asyncio.run(service.get_artifact(project, take))
+    finally:
+        unbind_call(token)
+    files = {row["name"]: row for row in report["files"]}
+    assert files["mix.wav"]["available"]
+    assert files["mix.wav"]["content_length"] == (root / "mix.wav").stat().st_size
+    for name in ("mix.mp3", "lyrics.lrc"):
+        assert not files[name]["available"]
+        assert files[name]["http_status"] == 404
+        assert files[name]["content_length"] is None

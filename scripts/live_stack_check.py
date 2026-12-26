@@ -41,6 +41,7 @@ import urllib.request
 import uuid
 import wave
 import zipfile
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -184,24 +185,36 @@ class Api:
 def wav_stats(data: bytes) -> tuple[float, float, int]:
     """(duration_sec, peak-normalized RMS, sample_rate) for a PCM WAV payload."""
     with wave.open(io.BytesIO(data), "rb") as handle:
+        channels = handle.getnchannels()
         frames = handle.getnframes()
         rate = handle.getframerate()
         width = handle.getsampwidth()
         raw = handle.readframes(frames)
 
-    if width != 2:
-        # Only 16-bit PCM is inspected; anything else still reports duration.
-        return (frames / rate if rate else 0.0, float("nan"), rate)
-
-    samples = array.array("h")
-    samples.frombytes(raw)
-    if not samples:
-        return (0.0, 0.0, rate)
-    total = 0.0
-    for sample in samples:
-        total += float(sample) * float(sample)
-    rms = math.sqrt(total / len(samples)) / 32768.0
-    return (frames / rate if rate else 0.0, rms, rate)
+    frame_bytes = width * channels
+    if len(raw) != frames * frame_bytes:
+        raise CheckFailed("the WAV data is truncated; its declared duration cannot be trusted")
+    if not frames:
+        return 0.0, 0.0, rate
+    samples: Iterator[int]
+    if width == 1:
+        samples = (byte - 128 for byte in raw)
+    elif width == 3:
+        samples = (
+            int.from_bytes(raw[i : i + 3], "little", signed=True)
+            for i in range(0, len(raw), 3)
+        )
+    elif width in (2, 4):
+        unpacked = array.array("h" if width == 2 else "i")
+        unpacked.frombytes(raw)
+        if sys.byteorder != "little":
+            unpacked.byteswap()
+        samples = iter(unpacked)
+    else:
+        raise CheckFailed(f"cannot measure loudness for {8 * width}-bit WAV samples")
+    sample_count = frames * channels
+    total = sum(float(sample) * sample for sample in samples)
+    return frames / rate, math.sqrt(total / sample_count) / (1 << (8 * width - 1)), rate
 
 
 def silent_wav(seconds: float = 8.0, rate: int = 44100) -> bytes:
@@ -305,7 +318,7 @@ class Run:
                 f"take {take_id[:8]} is digital silence. The job reported success, so this is a "
                 "generation or VAE-decode problem, not a queue problem."
             )
-        if not math.isnan(rms) and rms < MIN_RMS:
+        if not math.isfinite(rms) or rms < MIN_RMS:
             raise CheckFailed(f"take {take_id[:8]} is effectively silent (rms {rms:.5f})")
         if expected_sec is not None and abs(duration - expected_sec) > DURATION_TOLERANCE_SEC:
             raise CheckFailed(
@@ -1011,7 +1024,7 @@ def stage_one_shot_song(run: Run, notes: list[str]) -> None:
     if run.allow_mock:
         notes.append("audio assertions skipped (--allow-mock)")
     else:
-        if rms == 0.0 or (not math.isnan(rms) and rms < MIN_RMS):
+        if not math.isfinite(rms) or rms < MIN_RMS:
             raise CheckFailed(f"one-shot take is silent (rms {rms:.5f})")
         expected = take.get("duration_sec")
         numeric = isinstance(expected, (int, float)) and not isinstance(expected, bool)
