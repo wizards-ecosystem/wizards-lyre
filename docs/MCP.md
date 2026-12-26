@@ -1,15 +1,15 @@
 # MCP
 
 Lyre speaks [MCP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports)
-revision 2026-07-28 so Claude Desktop, Cursor, and any other MCP host can use
-it as a music tool. The server is a thin client of the [HTTP API](API.md). It
-does not open the jobs database and it does not load ACE-Step. Start
-`./scripts/lyre server` (and the worker) first. The contract is
-[SPEC.md](../SPEC.md) section 15.6.
+revision 2026-07-28, so Claude Desktop, Cursor, and any other MCP host can use
+it as a music tool. Every tool goes through the [HTTP API](API.md), so an
+assistant and the studio share the same projects, queue, and rules. Start
+`./scripts/lyre server` and `./scripts/lyre worker` first. The contract is
+[SPEC.md](../SPEC.md) sections 15.6 and 16.6.
 
-There is no MCP OAuth. When the HTTP server requires a key, stdio reads
-`LYRE_API_KEY` and `POST /mcp` uses the same `Authorization: Bearer` header
-as `/v1`. See [Configuration](CONFIGURATION.md).
+One API key covers HTTP and MCP. When the HTTP server requires a key, stdio
+reads `LYRE_API_KEY` and `POST /mcp` uses the same `Authorization: Bearer`
+header as `/v1`. See [Configuration](CONFIGURATION.md).
 
 ## Tools
 
@@ -34,16 +34,16 @@ for more takes, `set_active_take` for the one to keep, then `get_export`.
 `update_plan` replaces the whole plan; read it with `get_project` first and
 send it back with your changes.
 
-`delete_project`, `train_lora`, file upload, and Remote GPU session start are
-not tools. Those stay on the HTTP API or on the loopback studio.
+Project deletion, style-pack training, and file upload are on the HTTP API and
+in the studio. Starting a Remote GPU session is a human action in the studio.
 
 ## Resources
 
 - `lyre://project/{id}` is the project JSON.
 - `lyre://take/{project_id}/{take_id}` is the take JSON.
 
-Audio bytes stay at the artifact URL. A finished generation also includes a
-`resource_link` to the take. It does not include an audio content block.
+Audio bytes stay at the artifact URL. A finished generation includes a
+`resource_link` to the take.
 
 ## Tasks and waiting
 

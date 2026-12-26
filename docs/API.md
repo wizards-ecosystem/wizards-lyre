@@ -1,33 +1,29 @@
 # HTTP API
 
-All JSON, all under `http://127.0.0.1:8421` by default. The default server
-has no authentication; see [SECURITY.md](../SECURITY.md). The optional Remote
-GPU host has its own, authenticated protocol; see
+All JSON, all under `http://127.0.0.1:8421` by default.
+
+- **`/v1`** is the typed API for agents and scripts: one-shot songs, projects,
+  plans, jobs, uploads, annotations, style packs, stable artifact URLs, and
+  exports, with `Idempotency-Key` on every POST. [SPEC.md](../SPEC.md) section
+  15 is its contract.
+- **`/api`** serves the studio on loopback.
+- **`POST /mcp`** serves the same tools to MCP hosts; see [MCP](MCP.md).
+
+On loopback the server answers without a key. API keys and a network bind are
+settings ([Configuration](CONFIGURATION.md), [SECURITY.md](../SECURITY.md)). The
+Remote GPU host has its own authenticated protocol; see
 [remote-gpu.md](remote-gpu.md#the-host-protocol).
 
-[SPEC.md](../SPEC.md) section 15 is the agent API. This server now serves the
-typed `/v1` reads and the studio-loop writes (projects, plan, jobs, uploads,
-annotations, active take, delete, style packs, export), the job object,
-`POST /v1/jobs/{job_id}/cancel`, stable artifact GETs, and `Idempotency-Key`
-on every `/v1` POST. API keys and a non-loopback bind are opt-in and off
-unless you set them ([Configuration](CONFIGURATION.md)). One-shot
-`POST /v1/songs` is served. The MCP server is served at `POST /mcp` on the
-same port; setup for Claude Desktop and Cursor is in [MCP](MCP.md). SSE,
-webhooks, and signed artifact tokens are not served yet. The design notes
-are in [adr/0001-agent-api.md](adr/0001-agent-api.md). When a phase mounts a
-`/api` or `/v1` route, this table gains a row in the same change: the test
-that reads this file fails if the table and the app disagree. `POST /mcp` is
-documented in [MCP](MCP.md) rather than this table.
-
-The server is FastAPI, so the authoritative, always-current reference is the
-generated schema while it is running:
+The server is FastAPI, so the authoritative reference is the schema it
+generates while it is running:
 
 - **<http://127.0.0.1:8421/docs>:** interactive Swagger UI
 - **<http://127.0.0.1:8421/openapi.json>:** raw OpenAPI schema
 
-This page is the orientation; the schema is the specification.
-
 ## Routes
+
+A test compares this table with the app, so a change that adds or removes a
+`/api` or `/v1` route updates it.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -241,13 +237,13 @@ unchanged.
 ```
 
 `401` carries `WWW-Authenticate: Bearer`. `403` means the key is known and
-lacks the scope. `read` covers health, projects, takes, jobs, artifacts, style packs, and
-export. `generate` covers enqueue, cancel, and `POST /v1/songs` (which creates
+lacks the scope. `read` covers health, projects, takes, jobs, artifacts, style
+packs, and export. `generate` covers enqueue, cancel, and `POST /v1/songs` (which creates
 the project for that song), and may also read jobs and artifacts. `write`
 covers project create and update, plan edits, uploads, annotations, the active
 take, and project delete. `generate` does not include `write`.
 
-Every `/v1` POST accepts an optional `Idempotency-Key` (1–255 visible ASCII
+Every `/v1` POST accepts an optional `Idempotency-Key` (1-255 visible ASCII
 characters, no spaces). The server stores the key, a hash of the raw body,
 and the response in the jobs database for 24 hours. The same key and the same
 body return that response and do not run the handler again. A replay of
@@ -293,13 +289,11 @@ null. A provided `duration_sec` is stored as given. `dit_profile` is
 `iterate` (the default), `polish`, or `quality`. An omitted `title` is
 `Untitled`.
 
-`webhook_url` may be null. A non-null URL is `400` until webhook delivery is
-served. An idempotent replay of this POST is `200` with the same job.
+`webhook_url` accepts only `null`; any other value is `400`. An idempotent
+replay of this POST is `200` with the same job.
 
 With no API key configured, `/v1` and `/api` are both open on loopback. Set
 `LYRE_REQUIRE_AUTH=1`, or bind a non-loopback address, and the process
 requires a key from `./scripts/lyre api-key create` and serves `/v1` and
-`POST /mcp` only.
-There is no HTTP route that mints a key. The signed query token for players
-that cannot send a header is not served yet; use the bearer header, or run
-with auth off.
+`POST /mcp` only. Keys are minted on the machine, at the command line, and sent
+in the `Authorization: Bearer` header.

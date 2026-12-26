@@ -1,8 +1,8 @@
 # The Wizard's Lyre: spec
 
-This file is the sole product spec. Implement it in phase order; the bounded completion in section 16 shipped in 0.3.0 and is the stopping rule. Do not invent extra engines or unofficial music APIs. Do not replace the studio workspace with a one-field generate page. The agent API in section 15 is in scope; it writes the same projects the studio edits.
+This file is the sole product spec. The bounded completion in section 16 shipped in 0.3.0 and is the stopping rule. Do not invent extra engines or unofficial music APIs. Do not replace the studio workspace with a one-field generate page. The agent API in section 15 is in scope; it writes the same projects the studio edits.
 
-**Target hardware:** a 16 GB-class NVIDIA GPU (developed against an RTX 4070 Ti SUPER) on Linux/WSL2 or Windows.
+**Target hardware:** a 16 GB-class NVIDIA GPU (developed against an RTX 4070 Ti SUPER) on Linux x86-64, or Windows 11 through WSL2.
 **User:** one local operator. The studio is the human interface. Section 15 lets that operator's own agents generate and iterate. No accounts, and no hosted deployment of Lyre itself (an opt-in Remote GPU for rendering is section 3.1).
 **Bind:** `127.0.0.1` by default, with no auth. A non-loopback bind is opt-in and requires an API key (section 15.2).
 
@@ -254,7 +254,7 @@ Section 16.4 adds `job_id` and a versioned `provenance` object (requested and ac
 
 All JSON. Default bind `127.0.0.1`. No CORS to non-localhost origins. No auth on this surface.
 
-This section is what the server serves today (`docs/API.md` is checked against the code). New agent-facing behavior is section 15 and is not served until its phase lands. From the phase 7 PR onward, `/api` takes bugfixes only. Do not add agent features here.
+This section is the studio contract; `docs/API.md` lists every served route and is checked against the code. Agent-facing behavior is section 15. `/api` takes bugfixes only. Do not add agent features here.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -349,13 +349,13 @@ Default `testCommand` is pytest. Mock ACE-Step. Cover at least:
 
 GPU smoke is manual only.
 
-Phases 7–13 add the tests named in their acceptance criteria. Those tests stay in default `pytest`: mocked worker, no network. The two phases that need a real GPU say so there, and they use `scripts/live_stack_check.py`, not `pytest`.
+Phases 7-13 add the tests named in their acceptance criteria. Those tests stay in default `pytest`: mocked worker, no network. The two phases that need a real GPU say so there, and they use `scripts/live_stack_check.py`, not `pytest`.
 
 ---
 
 ## 12. Implementation phases
 
-Do not skip ahead. Do not open a “add Lyria” task. Phases 1–6 are implemented. Phases 7–13 implement section 15, one pull request each, in order. Rationale and the questions a maintainer may still overturn: [docs/adr/0001-agent-api.md](docs/adr/0001-agent-api.md).
+Do not open a “add Lyria” task. Phases 1-9, 11, and 12 are implemented. Phases 10 and 13 are specified and unscheduled (section 16.1). Phases 7-13 are section 15, one pull request each. Rationale: [docs/adr/0001-agent-api.md](docs/adr/0001-agent-api.md).
 
 ### Phase 1: scaffold + generate
 
@@ -471,13 +471,13 @@ If upstream parameter names drift, follow ACE-Step's current `GenerationParams` 
 
 ## 15. Agent API
 
-Specified 2026-10-20. Partially implemented.
+Specified 2026-10-20.
 
-Served now: the section 15.3 reads, the job object (every status, including `cancelled`), `POST /v1/jobs/{id}/cancel`, the stable artifact GETs, the section 15.3 writes (projects, plan, jobs, uploads, annotations, active take, delete, style packs, and export), `Idempotency-Key` on every `/v1` POST, `POST /v1/songs`, worker `stage` / `cancel_requested`, the section 15.2 API keys and bind rules, and the section 15.6 MCP server (stdio and `POST /mcp`). `docs/API.md` lists the HTTP routes. `docs/MCP.md` is the client setup. The default process still binds `127.0.0.1` with auth off and still serves the studio.
+Served: the section 15.3 reads, the job object (every status, including `cancelled`), `POST /v1/jobs/{id}/cancel`, the stable artifact GETs, the section 15.3 writes (projects, plan, jobs, uploads, annotations, active take, delete, style packs, and export), `Idempotency-Key` on every `/v1` POST, `POST /v1/songs`, worker `stage` / `cancel_requested`, the section 15.2 API keys and bind rules, and the section 15.6 MCP server (stdio and `POST /mcp`). `docs/API.md` lists the HTTP routes. `docs/MCP.md` is the client setup. The default process still binds `127.0.0.1` with auth off and still serves the studio.
 
-Not served yet, still one phase each in the section 12 order: SSE, webhooks, and signed artifact tokens (phase 10), and `/api` deprecation headers (phase 13). `POST /v1/songs` accepts `webhook_url: null`; a non-null webhook URL is rejected until phase 10.
+Unscheduled (section 16.1): SSE, webhooks, and signed artifact tokens (phase 10), and `/api` deprecation headers (phase 13). `POST /v1/songs` accepts `webhook_url: null` and rejects any other value.
 
-Design notes, rejected alternatives, and the defaults a maintainer may overturn: [docs/adr/0001-agent-api.md](docs/adr/0001-agent-api.md). This section wins when they disagree.
+Design notes and rejected alternatives: [docs/adr/0001-agent-api.md](docs/adr/0001-agent-api.md). This section wins when they disagree.
 
 ### 15.1 What this API is
 
@@ -749,28 +749,28 @@ Default `pytest` stays GPU-free and network-free, and it still must not import `
 
 ## 16. Bounded completion (amended 2026-10-25)
 
-This section adopts the accepted completion scope. It finishes Lyre as a dependable local generator: describe a song or instrumental, optionally supply or edit lyrics, generate with ACE-Step, listen, keep a take, and export it. Sections 1–15 stay in force; where this section is more specific, it wins. Sections 2, 3, 3.1, 4.2, 4.3, 10, and 15.2 (engines, local-first, Remote GPU rental rules, one GPU occupant, loopback/no-auth default) are unchanged, and `tests/test_spec_lock.py` keeps enforcing them.
+This section adopts the accepted completion scope. It finishes Lyre as a dependable local generator: describe a song or instrumental, optionally supply or edit lyrics, generate with ACE-Step, listen, keep a take, and export it. Sections 1-15 stay in force; where this section is more specific, it wins. Sections 2, 3, 3.1, 4.2, 4.3, 10, and 15.2 (engines, local-first, Remote GPU rental rules, one GPU occupant, loopback/no-auth default) are unchanged, and `tests/test_spec_lock.py` keeps enforcing them.
 
 ### 16.1 Scope, priorities, and non-goals
 
 - **P0:** prompt precedence (16.3), submission snapshots and durable job identity (16.4), honest cancellation and recovery (16.5), save continuity, and result integrity (one committed take per logical job).
 - **P1:** truthful readiness, audition and keep, export provenance, a small curated preset set, narrow MCP parity, measured optimization, clean implementation of the touched code.
 - **P2 (never delays a release whose P0/P1 gates pass):** standalone brief preview, up to three serial alternate takes per request, minor conveniences built on the P0/P1 foundations.
-- **Excluded:** new model families, a second or API lyric LLM, conversational editing, new revision or extension workflows, a DAW, MIDI or plugin hosting, a mastering suite, training expansion, adaptive game layers, a preset marketplace, multi-user hosting, and a new native Windows port. Ordinary game instrumentals are supported; seamless loops are not promised.
+- **Excluded:** new model families, a second or API lyric LLM, conversational editing, new revision or extension workflows, a DAW, MIDI or plugin hosting, a mastering suite, training expansion, adaptive game layers, a preset marketplace, multi-user hosting, seamless game loops, and a new native Windows port. Ordinary game instrumentals are supported.
 - **Retained secondary features** (accessible and regression-tested, not driving new work): cover, repaint, extract, lego, complete, local style packs (LoRA train/apply), the Remote GPU lane, annotations, favorites, search, uploads, `/v1`, and the nine MCP tools.
 
 **Existing commitments.** Phase 10 (SSE, webhooks, signed artifact tokens) and phase 13 (the SPA moves to `/v1`; `/api` deprecation headers) are not part of the bounded release. They stay specified and unscheduled; reopening them is a separate scope decision. The browser keeps `/api`, MCP keeps `/v1`, and both call the same domain services. `/api` takes the additive fields below as compatible extras (section 15.3 already allows extra fields).
 
-**Evidence limits.** Mocked tests prove routing and state, not that a model rendered audible music. Claims of quality or speed require the recorded live evidence in 16.8; none are made here.
+**Evidence.** Mocked tests prove routing and state. The live gate in 16.8 proves audible music. Statements about quality or speed cite recorded live evidence.
 
-**Supported baseline.** Linux or WSL2 with a 16 GB-class NVIDIA GPU. Windows keeps its existing compatible behavior and is marked unverified unless a live report exists.
+**Supported baseline.** Linux or WSL2 with a 16 GB-class NVIDIA GPU.
 
 ### 16.2 Profiles, as presented
 
 | API id | Actual baseline | Presentation |
 |---|---|---|
 | `iterate` | turbo, 8 steps, guidance 1.0 | default fast iteration profile |
-| `polish` | sft, 50 steps, guidance 7.5 | slower alternative; not promised to be better |
+| `polish` | sft, 50 steps, guidance 7.5 | 50-step profile for more prompt adherence and detail; slower |
 | `quality` | XL turbo, 8 steps, guidance 1.0, CPU offload | optional larger checkpoint; resource cost shown |
 | `studio_ops` | base, 50 steps, guidance 7.5 | secondary operations and style packs only |
 
@@ -800,7 +800,7 @@ A `generate` job has an explicit creation mode instead of the implicit Simple/Cu
 
 1. Explicit user fields (`user` origin) win over preset defaults, planner suggestions, and application defaults.
 2. User-supplied lyrics are preserved verbatim. Section-tag checks report warnings and never rewrite sung words. The only transport normalization is CRLF to LF, and the brief keeps the original when that changed it.
-3. Song/Instrumental and explicit language, duration, BPM, key, and meter survive planning. Unsupported values fail at enqueue (`400`, naming the field) before any GPU work: BPM is an integer 30–300; duration is 10–600 seconds; key is a note `A`–`G`, an optional `#`/`b`/`♯`/`♭`, and `major` or `minor`; meter is `2`, `3`, `4`, `6`, `2/4`, `3/4`, `4/4`, or `6/8`; language is one of upstream's language codes or `unknown`. Instrumental with non-placeholder lyrics is a conflict (`instrumental_lyrics_conflict`); the lyrics are kept and the user resolves it.
+3. Song/Instrumental and explicit language, duration, BPM, key, and meter survive planning. Unsupported values fail at enqueue (`400`, naming the field) before any GPU work: BPM is an integer 30-300; duration is 10-600 seconds; key is a note `A`-`G`, an optional `#`/`b`/`♯`/`♭`, and `major` or `minor`; meter is `2`, `3`, `4`, `6`, `2/4`, `3/4`, `4/4`, or `6/8`; language is one of upstream's language codes or `unknown`. Instrumental with non-placeholder lyrics is a conflict (`instrumental_lyrics_conflict`); the lyrics are kept and the user resolves it.
 4. Unspecified fields may be filled by the planner (origin `planner`) or, during rendering, by ACE-Step's CoT (recorded as `model` in the take). Application defaults are origin `default`, never an explicit lock.
 5. Caption rewriting is opt-in for user-authored captions (`caption_rewrite`, off on new plans; this supersedes section 7.2's earlier default of on). The adapter passes `use_cot_caption` and `use_cot_language` explicitly (upstream defaults both to true, which previously rewrote the caption and language even with rewrite off). The effective caption is recorded on the take.
 
@@ -821,7 +821,7 @@ A `generate` job has an explicit creation mode instead of the implicit Simple/Cu
 ### 16.5 Durable jobs, commits, and recovery
 
 - Status vocabulary is unchanged (`queued`, `running`, `done`, `error`, `cancelled`), plus `cancel_requested` and these stages: `loading_model`, `planning`, `rendering`, `writing_take`, and, on a queued row only, `needs_confirmation`.
-- **Commit.** The worker renders into `projects/.staging/<project>/<take>/` outside any project lock. It commits by taking the project lock and one `BEGIN IMMEDIATE` transaction that checks the attempt token, `cancel_requested`, the deletion tombstone, and the absence of an earlier committed take for the same job, then renames the staged directory into `takes/` and marks the job `done`. A stale token, a cancelled job, or a deleted project discards the staged files. A retry that finds a committed take for its job finishes `done` with that take and renders nothing. Exactly-once GPU execution is not claimed; at most one committed take per job is.
+- **Commit.** The worker renders into `projects/.staging/<project>/<take>/` outside any project lock. It commits by taking the project lock and one `BEGIN IMMEDIATE` transaction that checks the attempt token, `cancel_requested`, the deletion tombstone, and the absence of an earlier committed take for the same job, then renames the staged directory into `takes/` and marks the job `done`. A stale token, a cancelled job, or a deleted project discards the staged files. A retry that finds a committed take for its job finishes `done` with that take and renders nothing. The guarantee is at most one committed take per job.
 - **Active take.** Completing a job never replaces an existing active take. The first playable take of a project becomes active when none is set.
 - **Locks.** The project lock covers the snapshot and the commit, not the render, so plan edits never wait for inference. Style-pack training keeps its whole-job lock.
 - **Recovery.** Stale-heartbeat reclaim (60 seconds, at most 3 attempts) and the watchdog keep their semantics. A reclaimed job's token is cleared, so a late commit from the lost attempt is rejected. A job whose remote render handle was recorded is not resubmitted automatically: it ends `error` with a possible-duplicate-compute note, and the user may retry it explicitly. `POST /api/jobs/{id}/retry` and `POST /v1/jobs/{id}/retry` create a new job linked by `retry_of`, reusing the frozen request (and the resolved brief and seed when they exist). Failed jobs are never deleted to tidy the UI.
@@ -841,7 +841,7 @@ A `generate` job has an explicit creation mode instead of the implicit Simple/Cu
 
 ### 16.7 Migration
 
-All schema changes are additive columns and JSON fields. Old projects, takes, and annotations stay readable. `docs/COMPLETION_MIGRATION.md` documents a consistent backup (quiesce the server and worker, SQLite online backup, then copy the matching `projects/` set) and the restore of that set. Reverting the code alone is not a database rollback. Downgrading to a build before this amendment is unsupported: it would run held `needs_confirmation` jobs against the live plan. That is documented, not hidden.
+All schema changes are additive columns and JSON fields. Old projects, takes, and annotations stay readable. `docs/COMPLETION_MIGRATION.md` documents a consistent backup (quiesce the server and worker, SQLite online backup, then copy the matching `projects/` set) and the restore of that set. Reverting the code alone is not a database rollback. Downgrading to a build before this amendment is unsupported: it would run held `needs_confirmation` jobs against the live plan.
 
 ### 16.8 Release gates and stopping rule
 

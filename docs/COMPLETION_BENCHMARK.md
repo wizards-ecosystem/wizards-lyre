@@ -2,9 +2,8 @@
 
 Measured for the bounded completion (SPEC.md section 16.8) with
 `./scripts/lyre live-check --benchmark`. Each number comes from one take's own
-provenance timestamps. Every row is a single sample on one machine. The
-numbers are evidence for decisions, not a promised speed: compare runs only on
-the same machine with the same inputs.
+provenance timestamps. Every row is a single sample on one machine. Compare
+runs only on the same machine with the same inputs.
 
 ## Machine and revisions
 

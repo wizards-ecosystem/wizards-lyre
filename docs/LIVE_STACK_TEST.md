@@ -1,11 +1,11 @@
 # Live stack test
 
 Everything in `pytest` runs against a mocked worker and never loads a GPU
-(SPEC.md section 11). This keeps CI fast and contribution GPU-free, but leaves
-the integration between the server, worker, and real weights unverified.
+(SPEC.md section 11), which keeps CI fast and contribution GPU-free.
 
-`./scripts/lyre live-check` is that layer. It drives the actual HTTP API
-against a running server and a running worker, and asserts on what comes back.
+`./scripts/lyre live-check` verifies the server, worker, and real weights
+together. It drives the actual HTTP API against a running server and a running
+worker, and asserts on what comes back.
 
 It complements `./scripts/lyre smoke-gpu`, which calls `run_job` directly and
 answers only "can this machine generate audio at all".
@@ -50,6 +50,7 @@ information.
 | `lyrics` | Supplied lyrics with an idea: the `format_sample` planner wrote the caption around them and the take's lyrics are the user's text exactly. |
 | `cancel` | A queued cancel and a mid-render cancel both ended `cancelled`, left no take behind, and did not move the active take. |
 | `download` | The kept take's full-resolution WAV, its recorded sha256, the export manifest, and the archived mix are the same bytes. |
+| `reproducible` | The same seed and the same plan did not produce byte-identical audio, so the recorded seed is not the one that rendered. |
 | `profiles` | The 50-step `polish` profile or the 4B `quality` profile failed to load and generate. On the 16 GB target, a successful `quality` run also proves the required CPU-offload API is available. |
 | `cover` | A cover overwrote its source instead of creating a new take, or did not set `parent_take_id`. Takes are immutable (SPEC.md section 7.3); the history depends on this. |
 | `repaint` | The requested region was not recorded, which is what the waveform drag-selection feeds. |
@@ -92,7 +93,7 @@ almost always a crash or a model still downloading.
 ## Before a release
 
 Run it against real weights on the target hardware. `pytest` and CI verify the
-surrounding plumbing but cannot prove that generation works.
+surrounding plumbing; this check verifies generation itself.
 
 ## Benchmark
 
@@ -107,4 +108,4 @@ RSS. The report lands in `output/benchmarks/` as JSON and Markdown. Results for
 the release are in [COMPLETION_BENCHMARK.md](COMPLETION_BENCHMARK.md).
 
 Compare runs only on the same machine with the same inputs, and keep cold and
-warm numbers apart. A handful of samples is a sample, not a percentile.
+warm numbers apart.

@@ -2,7 +2,7 @@
 
 Lyre's Vite + React + TypeScript SPA implements SPEC.md section 9. Its light,
 tactile workspace contains the project library, composition plan, takes, and
-waveform. It has no accounts or marketing shell.
+waveform.
 
 ## Setup
 
@@ -22,9 +22,8 @@ required. Model weights and a GPU are unnecessary for frontend work.
 
 Starts a Vite dev server on `http://localhost:5173`. Requests to `/api/*`
 are proxied to the FastAPI backend at `http://127.0.0.1:8421` (override with
-`LYRE_PORT`). The dev server works standalone even if the backend isn't
-running yet. API calls will fail (shown as "server offline" / error
-banners in the UI) until `server/` is up.
+`LYRE_PORT`). The dev server also starts on its own; the UI shows "server
+offline" until the backend is up.
 
 ## Build
 
@@ -53,9 +52,7 @@ stay in pytest at the repo root (SPEC.md section 11).
 Active whenever a project is open. `g` / `Space` / `Up` / `Down` are disabled
 while focus is in a text field (the query/caption/lyrics/track-name inputs)
 so ordinary characters still work there; `Ctrl+S` / `Cmd+S` works everywhere,
-including while typing, since that's when saving matters most. There's no
-command palette, so this list and the `title` tooltip on the Generate button
-record every shortcut:
+including while typing, since that's when saving matters most:
 
 - `g`: Generate (disabled while typing in a text field)
 - `Space`: play/pause the selected take (disabled while typing in a text field)

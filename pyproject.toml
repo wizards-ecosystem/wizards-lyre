@@ -1,7 +1,7 @@
 [project]
 name = "wizards-lyre"
 version = "0.3.0"
-description = "Local ACE-Step 1.5 generative music studio. Runs entirely on your own GPU."
+description = "Local music studio powered by ACE-Step 1.5, with a typed HTTP API and an MCP server for AI assistants."
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 license = "MIT"
@@ -9,7 +9,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "The Wizard's Conclave" }]
 keywords = ["music", "generative", "ace-step", "local-first", "audio", "diffusion"]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: GPU :: NVIDIA CUDA",
     "Framework :: FastAPI",
     "Intended Audience :: End Users/Desktop",

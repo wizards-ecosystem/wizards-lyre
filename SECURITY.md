@@ -2,18 +2,19 @@
 
 ## Supported versions
 
-Security fixes are made on `main` and included in the next release. Only the
-latest published release is supported; older releases should be upgraded
-before reporting a version-specific issue.
+Security fixes land on `main` and ship in the next release. The latest
+published release is the supported one; upgrade to it before reporting a
+version-specific issue.
 
-## Threat model, stated plainly
+## Threat model
 
-The Wizard's Lyre is a **single-operator tool**. The running release's
-security boundary is the loopback interface:
+The Wizard's Lyre is a **single-operator studio**. By default, its security
+boundary is the loopback interface:
 
-- **The default has no authentication.** Anyone who can reach the HTTP port
-  has full control of every project, take, and file operation the server can
-  perform. On the default bind that person is a local user of the machine.
+- **Loopback access is full access.** The default server asks for no
+  credentials. Whoever can reach the HTTP port controls every project, take,
+  and file operation the server can perform. On the default bind that is a
+  local user of the machine.
 - **The server binds `127.0.0.1` unless you set `LYRE_BIND`.** The default
   constant in `server/config.py` stays `127.0.0.1`. `tests/test_spec_lock.py`
   fails the build if a public bind host appears as a literal in Lyre's own
@@ -23,18 +24,17 @@ security boundary is the loopback interface:
   on a shared machine you do not trust. Treat the port as equivalent to a
   shell on that machine.
 
-The opt-in in SPEC.md section 15.2 is implemented. A non-loopback `LYRE_BIND`
-refuses to start unless an API key exists (`./scripts/lyre api-key create`),
-and then serves `/v1` only. A tunnel or reverse proxy onto loopback must set
+To open Lyre to a network, use API keys (SPEC.md section 15.2). A non-loopback
+`LYRE_BIND` refuses to start unless a key exists (`./scripts/lyre api-key create`),
+and then serves `/v1` and `/mcp` only. A tunnel or reverse proxy onto loopback must set
 `LYRE_REQUIRE_AUTH=1`, because the server cannot see the client in front of
 the proxy. `LYRE_REQUIRE_AUTH=0` on a network bind is a startup error. Keys
-are sha256-hashed in an owner-only file. They are not accounts. The studio
-stays on the auth-off loopback server; reach it from another machine with an
-SSH tunnel, not by serving the SPA on the network bind.
+are sha256-hashed in an owner-only file, and each one names one of the
+operator's agents. The studio stays on the loopback server; reach it from
+another machine with an SSH tunnel.
 
-Lyre does not grow accounts or a hosted multi-tenant service. Keys, when they
-exist, name one operator's agents. Remote GPU session start stays a human
-action on the loopback studio; an agent job must not rent a machine.
+Starting a Remote GPU session is always a human action on the loopback studio.
+An agent job never rents a machine.
 
 ## The optional Remote GPU
 
@@ -55,10 +55,9 @@ Anyone who has the host's address and secret can use that GPU, and read the
 lyrics, captions, and source audio of jobs sent to it. Treat both as
 credentials, and terminate a rented host when you are done.
 
-## What is defended anyway
+## Built-in defenses
 
-Even for a local tool, some inputs are worth constraining, and these are
-covered by tests:
+Lyre constrains its inputs on every bind, and tests cover each of these:
 
 - **Path jail.** Every filesystem path is resolved through
   `server/storage/paths.py`, which rejects any path escaping `projects/` or
@@ -79,16 +78,13 @@ issue: open a [security advisory][advisory] on the repository.
 
 Include the affected revision, impact, reproduction steps or a proof of
 concept, and any suggested remediation. Do not include private audio or model
-weights. Maintainers will acknowledge reports on a best-effort basis, keep the
-report private while it is assessed, and coordinate disclosure after a fix is
-available. This volunteer project cannot promise a response or remediation
-deadline.
+weights. Maintainers acknowledge reports, keep them private while they are
+assessed, and coordinate disclosure after a fix is available.
 
 Because of the threat model above, "the default API has no authentication"
 and "anyone on localhost can call it" describe expected behavior rather than
 vulnerabilities. A network bind that starts without a key, a key file that
-is readable by other users, a webhook that can reach a metadata address
-(when webhooks exist), and an agent path that rents a GPU are in scope.
+is readable by other users, and an agent path that rents a GPU are in scope.
 Reports about the path jail, the upload limits, the archive builder, or
 anything that lets Lyre read or write outside its own directories are very
 much wanted.

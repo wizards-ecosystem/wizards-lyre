@@ -32,8 +32,8 @@ retrying forever.
 
 ## A job says "Needs confirmation"
 
-It was queued before the upgrade to the completion release and has no
-snapshot of what to render. Lyre will not guess from the current plan. Choose
+It was queued before the upgrade to 0.3.0, so it has no snapshot of what to
+render, and Lyre waits for your decision. Choose
 **Retry** in the job strip to resubmit it from the plan as it is now (a new
 job), or **Cancel**. Agents use `POST /v1/jobs/{id}/retry`. See
 [COMPLETION_MIGRATION.md](COMPLETION_MIGRATION.md).
@@ -89,7 +89,7 @@ ACE-Step resolves weights as
 never satisfy that convention. The worker reports the mismatch. Rename the
 directory or leave the default.
 
-**No GPU at all?** You do not need one to work on the UI or API:
+**Working without a GPU?** Run the UI and API against the mock worker:
 
 ```bash
 LYRE_WORKER=mock ./scripts/lyre worker
@@ -126,23 +126,17 @@ will show something like `libavutil.so.56: cannot open shared object file`.
 sudo apt install ffmpeg      # or your platform's equivalent
 ```
 
-Missing system FFmpeg stops style-pack LoRA training. Generation still writes
-`mix.wav` (it falls back to soundfile). The playback `mix.mp3` uses `ffmpeg`
-on `PATH` first. That system binary takes precedence. When it is absent, the
-worker uses `imageio_ffmpeg.get_ffmpeg_exe()` from the declared
-`imageio-ffmpeg` dependency (installed with the worker, including a CUDA
-venv that has no system ffmpeg). If neither binary is available the take
-still succeeds and the job's artifact list omits `mix.mp3`. A machine can
-therefore generate takes while the training dataset builder labels zero
-files. If the count is zero, install system FFmpeg before investigating the
-takes. The bundled `imageio-ffmpeg` executable does not provide the shared
-libraries torchcodec needs.
+Training needs the shared libraries of a system FFmpeg. Generation and playback
+do not: the worker writes `mix.wav` itself and encodes `mix.mp3` with `ffmpeg`
+on `PATH`, or with the `imageio-ffmpeg` binary installed alongside it. A machine
+can therefore generate takes while the training dataset builder labels zero
+files, so install system FFmpeg before investigating the takes.
 
-## Switching to Extract / Lego / Complete is slow
+## Switching to Extract / Lego / Complete loads another model
 
-Expected. Those three require the `studio_ops` base checkpoint, so the worker
-unloads the current DiT and loads another. The UI asks you to confirm the swap
-and shows "loading base model" while it happens.
+Those three use the `studio_ops` base checkpoint, so the worker unloads the
+current DiT and loads that one. The UI asks you to confirm the swap and shows
+"loading base model" while it happens.
 
 ## The browser shows a hint instead of the app
 
@@ -159,7 +153,7 @@ Or run the dev server with hot reload, which proxies `/api` to the backend:
 ./scripts/lyre web     # http://localhost:5173
 ```
 
-**Node.js is too old:** the current Vite toolchain needs Node.js 20.19+ or
+**Node.js is too old:** the Vite toolchain needs Node.js 20.19+ or
 22.12+. Upgrade Node, then re-run `./scripts/lyre install`.
 
 ## The UI says "server offline"
@@ -176,7 +170,7 @@ launcher was recorded in git without its executable bit.
 
 ## Tests
 
-**`pytest` tries to import `acestep` or CUDA`:** it should never do that. Tests
+**`pytest` tries to import `acestep` or CUDA:** it should never do that. Tests
 pin `LYRE_WORKER=mock`. If you hit this, something imported `acestep` at module
 scope; the rule is that only `worker/acestep_worker/` may touch it, and only
 lazily inside functions.

@@ -67,8 +67,8 @@ Before declaring a release stable, also verify:
 - recovery after stopping the worker during a running job.
 
 Record the GPU, driver, operating system, ACE-Step revision, and results in the
-release notes. A skipped hardware gate must be called out as unverified; a
-release candidate must not silently present it as tested.
+release notes. Name the gates that ran and list only those as verified, with
+exact numbers. Write the notes for users: lead with what the release does.
 
 ## 4. Publish
 

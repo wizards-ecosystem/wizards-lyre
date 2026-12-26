@@ -4,12 +4,13 @@ Rules for coding agents working in this repository. Human contributors want
 [CONTRIBUTING.md](CONTRIBUTING.md), which covers the same scope constraints
 alongside setup and the test loop.
 
-- **SPEC.md is the sole product spec.** Implement it in the phase order written
-  there. Do not re-open product-scope research. Section 16 (bounded
-  completion) is the current work: follow its packet order in
-  [docs/COMPLETION_CHECKLIST.md](docs/COMPLETION_CHECKLIST.md). Once its
-  release gates pass, do maintenance, security, and compatibility work only;
-  new capabilities need a separate scope decision.
+- **SPEC.md is the sole product spec.** Do not re-open product-scope research.
+  Section 16 (bounded completion) shipped in 0.3.0 with every release gate
+  passed, so the work is maintenance, security, and compatibility; new
+  capabilities need a separate scope decision.
+- User-facing docs describe Lyre as the finished product it is: present tense,
+  capability first, exact numbers, and requirements as plain facts. No status
+  hedges or disclaimers. Verify every claim against the code or a recorded run.
 - Generation is **ACE-Step 1.5 only**: on the local GPU by default, or through
   the opt-in Remote GPU lane (SPEC.md section 3.1), which runs the same
   `worker/acestep_worker` adapter on a GPU the user rents or owns. No Lyria,
@@ -19,8 +20,8 @@ alongside setup and the test loop.
 - Do not ship ACE-Step's Gradio UI. Call the ACE-Step Python API from
   `worker/acestep_worker/`.
 - The Lyre server binds **127.0.0.1** with no auth unless the operator opts in.
-  SPEC.md section 15 specifies API keys and a non-loopback bind; implement
-  them only in that phase order, and keep the source default at `127.0.0.1`.
+  SPEC.md section 15.2 defines API keys and the non-loopback bind. Keep the
+  source default at `127.0.0.1`.
   No cloud deploy of Lyre itself. Docker only for the Remote GPU host image
   (`docker/remote-gpu/Dockerfile`).
 - Remote GPU code must never rent hardware except from an explicit user request

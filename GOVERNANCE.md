@@ -12,7 +12,7 @@ creating process heavier than the project needs.
 - **Maintainers** review and merge changes, publish releases, handle security
   reports, moderate project spaces, and administer the repository.
 
-The current maintainer is [@limbwizard](https://github.com/limbwizard). The
+The maintainer is [@limbwizard](https://github.com/limbwizard). The
 project may invite additional maintainers after sustained, constructive work
 that demonstrates sound judgment across code, review, security, and community
 interactions.
@@ -49,7 +49,5 @@ documented afterward when doing so does not expose a vulnerability.
 ## Changing governance
 
 Governance changes use the same public pull-request process as other
-documentation. The project does not promise that contribution will lead to a
-maintainer role, and volunteer maintainers do not promise response times. If
-maintenance stops, the MIT license preserves the community's right to fork and
-continue the work.
+documentation. The MIT license preserves everyone's right to fork the project
+and build on it.

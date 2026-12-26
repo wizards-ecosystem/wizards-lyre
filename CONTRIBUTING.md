@@ -1,8 +1,7 @@
 # Contributing to The Wizard's Lyre
 
-Thanks for taking a look. This is a small, opinionated project. Read
-[Scope](#scope) before starting a large change so your proposal stays within
-the product boundary.
+Welcome. Lyre is a small, focused studio. Read [Scope](#scope) before starting
+a large change so your proposal fits the product.
 
 ## Getting set up
 
@@ -22,11 +21,11 @@ cd wizards-lyre
 ```
 
 `install` is the contributor setup: it clones the pinned ACE-Step source and
-builds the SPA, but skips the ~20 GB of model downloads. Use
-`./scripts/lyre bootstrap` when you want to generate
-audio locally.
+builds the SPA, and skips the model downloads. Use `./scripts/lyre models-core`
+(about 10 GB) or `./scripts/lyre bootstrap` (every model, about 40 GB) when you
+want to generate audio locally.
 
-**You do not need a GPU to work on Lyre.** The entire test suite runs against
+**You can work on Lyre without a GPU.** The entire test suite runs against
 a mocked worker, and you can drive the real UI against it too:
 
 ```bash
@@ -81,16 +80,12 @@ here, including this one. The constraints that matter most:
   scanning the source, and it will fail your build.
 - **No Gradio.** ACE-Step's own demo UI is upstream's; Lyre owns its product UI.
 - **Loopback and no auth are the default** for the Lyre server. See
-  [SECURITY.md](SECURITY.md). The opt-in API key, bind, typed `/v1` reads
-  and writes, idempotency keys, one-shot songs, cooperative cancel, and the
-  MCP server from SPEC.md section 15 are implemented. Later phases in
-  section 12 (SSE, webhooks, signed artifact tokens, `/api` deprecation
-  headers) are not, and are deferred out of the bounded completion release
-  (SPEC.md section 16; the packet list is
-  [docs/COMPLETION_CHECKLIST.md](docs/COMPLETION_CHECKLIST.md)). Do not skip
-  ahead of that order. The Remote
-  GPU host is the authenticated render service; see
-  [docs/remote-gpu.md](docs/remote-gpu.md).
+  [SECURITY.md](SECURITY.md). API keys, the network bind, the typed `/v1`
+  API, and the MCP server follow SPEC.md section 15. The Remote GPU host is
+  the authenticated render service; see [docs/remote-gpu.md](docs/remote-gpu.md).
+- **New capabilities start with a scope decision**, in an issue, before code.
+  Fixes, security, and compatibility work go straight to a pull request
+  (SPEC.md section 16.8).
 - **`pytest` must never need a GPU** and must never import `acestep` or `torch`.
   If you are testing worker behavior, follow the pattern in
   `tests/test_acestep_worker_adapter.py`, which installs fake `acestep.*`
@@ -125,7 +120,7 @@ that override each other by cascade position. Adding a rule at the end of
 `08-lyre-instrument.css` is usually what you want.
 
 Declarations a later layer provably overrode have already been removed, so
-what is left in each file is what that layer currently contributes. If you
+what is left in each file is what that layer contributes. If you
 prune further, the safe rule is deletion-only where a *later* rule has the
 identical selector in the identical at-rule context. The same selector means
 the same specificity and matched elements, so document order alone decides.

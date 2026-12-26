@@ -5,14 +5,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Please check the scope first.** Lyre has a narrow product boundary.
+        **Please check the scope first.** Lyre is a focused local studio.
         [SPEC.md section 2](https://github.com/wizards-ecosystem/wizards-lyre/blob/main/SPEC.md)
-        permanently excludes:
+        excludes:
 
         - Generation engines other than ACE-Step 1.5, including Suno/Udio
           wrappers, Lyria, ElevenLabs, Stability, Magenta, LeVo, and YuE
         - A full DAW: mixer, MIDI piano roll, VST/AU plugins, automation lanes
-        - Authentication, multi-user, reverse proxy, Docker, or cloud GPU
+        - Accounts, multi-tenant hosting, or a cloud deployment of Lyre itself
         - Shipping ACE-Step's Gradio UI
 
         Requests for these will be closed because they define a different

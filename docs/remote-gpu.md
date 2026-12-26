@@ -1,13 +1,11 @@
 # Remote GPU
 
-The Wizard's Lyre runs ACE-Step 1.5 on your own GPU, and that stays the
-default. The Remote GPU lane is an opt-in alternative for when you do not have
-a suitable card: the same ACE-Step 1.5, driven by the same adapter code, running
-on a GPU you rent or run elsewhere. It is not a hosted service. This repository
-provides no GPU access, and nothing here contacts another music engine.
+The Wizard's Lyre runs ACE-Step 1.5 on your own GPU by default. The opt-in
+Remote GPU lane runs the same ACE-Step 1.5, driven by the same adapter code, on
+a GPU you rent or own elsewhere, while your projects and takes stay on your
+machine.
 
-You are the operator of that GPU. The account, the spend, the network exposure,
-and the model licences are yours.
+You operate that GPU, under your own provider account and billing.
 
 ## How it fits
 
@@ -32,16 +30,14 @@ The host is the package `worker/remote_host`, shipped as a container image
 (`docker/remote-gpu/Dockerfile`). It holds no secrets and no weights. It fetches
 each profile's weights the first time a job needs them.
 
-## What works remotely
+## What runs remotely
 
-| Works | Not yet |
-|---|---|
-| Generate, cover, repaint | Style packs: training a LoRA, or generating with one |
-| Extract, lego, complete (the base-model swap) | |
-| Every DiT profile, including XL `quality` on a 24 GB card | |
+- Generate, cover, and repaint
+- Extract, lego, and complete, including the base-model swap
+- Every DiT profile, including XL `quality` on a 24 GB card
 
-A job that asks for a style pack fails with a message saying so. Switch back
-to the local worker for those.
+Style packs train and render on the local worker. Start
+`./scripts/lyre worker` without `LYRE_WORKER=remote` to use them.
 
 ## Getting a host
 
@@ -103,10 +99,9 @@ with `{ "base_url": ..., "secret": ... }`. See [API.md](API.md#remote-gpu).
 - **Keys stay home.** A provisioner's API key is read from the server's
   environment and never sent to the pod. A Runpod pod gets a secret generated
   for that session alone.
-- **Your server's default is still local.** The Lyre server binds `127.0.0.1`
-  with no authentication unless you opt into SPEC.md section 15. A `/v1`
-  job still must not start a pod because it was queued. The Remote GPU lane
-  opens nothing on your machine.
+- **Your server stays local.** The Remote GPU lane opens nothing on your
+  machine: the Lyre server keeps its `127.0.0.1` bind, and only you can start a
+  pod. A queued job never does.
 
 ## Stale hosts
 

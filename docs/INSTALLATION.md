@@ -1,8 +1,8 @@
 # Installation
 
 The Wizard's Lyre installs into either a slim release directory or a source
-checkout. It does not need Docker, an account, an API key, or a system-wide
-Python environment.
+checkout. Everything it needs stays inside that directory, with no account to
+create.
 
 ## Supported environment
 
@@ -16,9 +16,7 @@ Python environment.
 | Tools | `git` and [`uv`](https://docs.astral.sh/uv/); Node.js and npm only for source |
 | Optional | System `ffmpeg` on `PATH`. Required for LoRA style-pack training. Playback `mix.mp3` uses that binary when it is present; otherwise the worker uses the `imageio-ffmpeg` binary installed with Lyre. |
 
-Lyre's Bash launcher supports Windows through WSL2, using the same commands as
-Linux. macOS and
-non-NVIDIA accelerators are outside the product scope.
+On Windows, run every command inside WSL2; they are the same as on Linux.
 
 Before setup, confirm that `nvidia-smi` sees the GPU. Under WSL2, install the
 Windows NVIDIA driver with WSL support; do not install a second Linux display
@@ -37,9 +35,8 @@ space. Model sizes are approximate and downloads are resumable.
 | `bootstrap` | 40 GB | Full install and every model in one command |
 
 Allow at least 55 GB free for a full environment, package cache, and all models,
-plus additional space for projects and exported audio. These figures were
-measured against the pinned ACE-Step revision; upstream artifact layouts can
-change when that pin is updated.
+plus additional space for projects and exported audio. These figures are
+measured against the pinned ACE-Step revision.
 
 ## Install a release bundle (recommended)
 
@@ -113,15 +110,10 @@ nonempty. If files are missing or incomplete, run the model setup command
 shown in the warning. It revisits incomplete downloads without deleting
 existing files.
 
-Warnings about models only disable the profiles they name. Missing system
-FFmpeg stops style-pack training; generation still writes `mix.wav`. Playback
-`mix.mp3` prefers `ffmpeg` on `PATH` and otherwise uses the `imageio-ffmpeg`
-binary from the worker install. Developers without a GPU can use the mock
-worker described in [CONTRIBUTING.md](../CONTRIBUTING.md). A completed mock
-render does not validate the local ACE-Step or Remote GPU profile. The
-capabilities report credits only a completed render on its configured backend;
-older jobs without a recorded backend are not counted. Their takes are
-unchanged. A validated profile is historical evidence, not a current GPU test.
+A warning about a model affects only the profile it names, and a warning about
+FFmpeg affects only style-pack training. The studio marks a profile validated
+once it has completed a render on the configured backend. Developers without a
+GPU can use the mock worker described in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Run
 
@@ -148,8 +140,10 @@ Setup requires network access to clone ACE-Step and download packages and
 weights. Generation and editing make no network calls after those files exist.
 
 Back up `projects/` to preserve songs, takes, uploads, style packs, and the job
-database. Removing the checkout also removes all of that local data unless you
-back it up first.
+database. Removing the checkout removes them too. With the server and worker
+stopped, `./scripts/lyre backup <new directory>` makes a consistent, checksummed
+copy, and `./scripts/lyre restore <directory>` brings it back into an empty
+install.
 
 ## Updating
 

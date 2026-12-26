@@ -1,7 +1,6 @@
 # Support
 
-The Wizard's Lyre is a volunteer-maintained local tool. Help is offered on a
-best-effort basis; there is no guaranteed response time or commercial support.
+Help for The Wizard's Lyre lives in its guides and in GitHub issues.
 
 ## Start here
 
@@ -25,11 +24,11 @@ them.
 
 ## Scope of support
 
-The supported product and hardware boundaries are defined by [SPEC.md](SPEC.md).
-In particular, Lyre is localhost-only, single-user, ACE-Step-only, and not a
-cloud service or full DAW. Requests outside those boundaries may be closed with
-an explanation; forks remain welcome under the MIT license.
+Lyre is a local music studio for one operator and that operator's own AI
+assistants, built on ACE-Step 1.5. [SPEC.md](SPEC.md) defines the product and
+its hardware. Forks that take it in another direction are welcome under the MIT
+license.
 
 Security vulnerabilities must be reported privately as described in
 [SECURITY.md](SECURITY.md). Conduct concerns use the private path in
-[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) through its private reporting path.
+[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).

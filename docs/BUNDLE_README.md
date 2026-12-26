@@ -1,7 +1,7 @@
 # The Wizard's Lyre @VERSION@
 
-This is the slim, runnable Linux/WSL2 release of Lyre. It includes the prebuilt
-studio interface and runs without Node.js or npm.
+The Wizard's Lyre is a local music studio powered by ACE-Step 1.5. This is the
+runnable Linux/WSL2 release, with the studio interface already built.
 
 ## What you need
 
@@ -10,12 +10,9 @@ studio interface and runs without Node.js or npm.
 - `git` and [`uv`](https://docs.astral.sh/uv/)
 - about 20 GB free for the environment and default models, or at least 55 GB
   for every model profile
-- optionally, system FFmpeg on `PATH` for style-pack training. It also takes
-  precedence for playback `mix.mp3`. Generation writes `mix.wav` without it;
-  the worker install's `imageio-ffmpeg` binary encodes `mix.mp3` otherwise.
+- system FFmpeg on `PATH`, if you want to train style packs
 
-Confirm that `nvidia-smi` sees your GPU before setup. Native Windows, macOS, and
-non-NVIDIA accelerators are outside the current support boundary.
+Confirm that `nvidia-smi` sees your GPU before setup.
 
 ## Install
 
@@ -50,9 +47,9 @@ Start these in separate terminals from the extracted directory:
 
 Open <http://127.0.0.1:8421>. Stop each process with `Ctrl+C`.
 
-By default Lyre binds to `127.0.0.1` and has no authentication. Do not expose
-that default through a reverse proxy or port forwarding. An API key and
-`LYRE_BIND` are opt-in; see the project security policy.
+Lyre binds to `127.0.0.1`, where the studio opens without a login. Before you
+put it behind a reverse proxy, forward its port, or set `LYRE_BIND`, turn on API
+keys as described in the project security policy.
 
 ## Your files and updates
 
@@ -60,9 +57,9 @@ that default through a reverse proxy or port forwarding. An API key and
 preserve songs, uploads, takes, style packs, and the job database. Removing this
 directory removes that data unless you backed it up first.
 
-To update, download the new release, stop Lyre, and copy your backed-up
-`projects/` directory into the new extracted directory. Do not replace a
-working install in place before taking a backup.
+To update, stop Lyre, back up `projects/`, extract the new release into its own
+directory, run `./scripts/lyre install` there, and copy `projects/` into it.
+Keep the old directory until the new one opens your library.
 
 For help, diagnostics, and full documentation, visit the
 [project repository](https://github.com/wizards-ecosystem/wizards-lyre). Include

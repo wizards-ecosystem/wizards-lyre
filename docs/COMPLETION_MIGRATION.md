@@ -111,8 +111,7 @@ newer files.
 
 ## Downgrading
 
-Running an older Lyre build on an upgraded install is not supported. It
-would run held `needs_confirmation` jobs against the live plan and could
-replace kept takes again. Reverting the code is not a database rollback: to
-go back, check out the older version and restore the backup you took before
-upgrading into it.
+To go back, check out the older version and restore into it the backup you took
+before upgrading. Always pair an older build with its own backup: an older build
+pointed at an upgraded install would run held `needs_confirmation` jobs against
+the live plan and could replace kept takes.

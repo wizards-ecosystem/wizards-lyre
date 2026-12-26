@@ -1,12 +1,10 @@
 # Configuration
 
-The Wizard's Lyre is configured by environment variables. There is no config file.
-The one exception is the optional Remote GPU connection, which the UI saves
-beside the jobs database because it changes while Lyre runs.
-
-You normally do not need to set any of these: `scripts/lyre` exports every one
-of them to keep all writable state inside the checkout. Run
-`./scripts/lyre paths` to see exactly where things land.
+The Wizard's Lyre works out of the box: `scripts/lyre` sets every path so that
+all writable state stays inside the checkout. Environment variables change the
+defaults. The optional Remote GPU connection is entered in the UI and saved
+beside the jobs database. Run `./scripts/lyre paths` to see exactly where things
+land.
 
 ## The Wizard's Lyre variables
 
@@ -22,7 +20,7 @@ of them to keep all writable state inside the checkout. Run
 | `LYRE_CPU_THREADS` | CPU count | Intra-op threads for a CPU VAE decode. Set this if a fallback decode pegs one core. |
 | `LYRE_JOB_TIMEOUT_SEC` | `1200` | Wall clock for generation on one generate-shaped job. Past it the worker marks the job `error` and exits so the GPU lock drops. The bound lifts once the take starts being written, so the MP3 encode is not cut off. |
 | `LYRE_LORA_TIMEOUT_SEC` | `10800` | Same watchdog for `train_lora`. Independent of the generate budget. |
-| `LYRE_BIND` | `127.0.0.1` | Address the HTTP server listens on. Unset means loopback. `127.0.0.1`, `localhost`, and `::1` are loopback. Any other address is a network bind: the process refuses to start until an API key is stored, and it serves `/v1` only (no studio, no `/api`). |
+| `LYRE_BIND` | `127.0.0.1` | Address the HTTP server listens on. Unset means loopback. `127.0.0.1`, `localhost`, and `::1` are loopback. Any other address is a network bind: the process refuses to start until an API key is stored, and it serves `/v1` and `/mcp` only (no studio, no `/api`). |
 | `LYRE_REQUIRE_AUTH` | off | Set to `1` to require a bearer API key even on loopback, and to hide the studio and `/api`. Use this when a tunnel or reverse proxy forwards traffic onto loopback. `0` on a network bind is a startup error. Unset on loopback leaves auth off. |
 | `LYRE_URL` | `http://127.0.0.1:8421` | Origin the stdio MCP client calls. An `http` or `https` origin with no userinfo, path, query, or fragment. `POST /mcp` ignores it and calls `/v1` in-process. See [MCP](MCP.md). |
 | `LYRE_API_KEY` | unset | Bearer token for `./scripts/lyre mcp` when the HTTP server requires auth. `POST /mcp` uses the caller's `Authorization` header instead. Do not put the key in a query string. |
@@ -45,7 +43,7 @@ is the place to keep `LYRE_RUNPOD_API_KEY` out of your shell history.
 | Variable | Default | What it does |
 |---|---|---|
 | `LYRE_REMOTE_GPU_PROVISIONER` | `manual` | Who makes the GPU exist. `manual`: you run the host and enter its address. `runpod`: Lyre can start and stop a Runpod pod on your account. |
-| `LYRE_REMOTE_GPU_STOP_ON_EXIT` | `true` | Terminate a rented pod when the server shuts down cleanly. A crash runs no shutdown code; see [runpod.md](runpod.md#stopping-it-is-your-job). |
+| `LYRE_REMOTE_GPU_STOP_ON_EXIT` | `true` | Terminate a rented pod when the server shuts down cleanly. After a crash, stop it from the panel; see [runpod.md](runpod.md#stopping-a-gpu). |
 | `LYRE_RUNPOD_API_KEY` | unset | Runpod API key with pod read/write. Stays on this machine; the pod never receives it. |
 | `LYRE_RUNPOD_IMAGE` | published image for this checkout | Host image to run. Unset means `ghcr.io/wizards-ecosystem/wizards-lyre-remote-gpu:<build id>`. |
 | `LYRE_RUNPOD_GPU_TYPE` | `NVIDIA GeForce RTX 4090` | Runpod GPU type id. 24 GB holds every profile. |
@@ -82,12 +80,12 @@ The NVIDIA driver and CUDA runtime remain ordinary system prerequisites.
 
 If you invoke `python -m server.app` or `python -m worker.run_worker` directly
 instead of through the launcher, none of this redirection happens and caches go
-to their usual system locations. That works fine; it is just less tidy.
+to their usual system locations.
 
 ## DiT profiles
 
-Not an environment variable, but the other main knob. Each project has a
-`dit_profile`, and a job may override it (SPEC.md section 4.1):
+Each project has a `dit_profile`, and a job may override it (SPEC.md section
+4.1):
 
 | Profile | Checkpoint | Steps | Use |
 |---|---|---|---|

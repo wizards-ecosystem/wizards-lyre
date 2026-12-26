@@ -23,7 +23,7 @@ Browser (127.0.0.1:8421)
 
 ## Why three processes
 
-The split is the single most load-bearing design decision (SPEC.md section 5).
+The split keeps the studio responsive and crash-safe (SPEC.md section 5).
 
 **The server never imports `acestep` or `torch`.** A generation can take
 minutes and a native CUDA crash can take the whole process down. Keeping that
@@ -138,8 +138,8 @@ temp-file-plus-`os.replace`. A reader never sees a partial file.
 - **Loopback bind by default:** `server/config.py` keeps the constant
   `127.0.0.1`. `tests/test_spec_lock.py` fails the build on a public bind
   literal. `LYRE_BIND` is opt-in (SPEC.md section 15.2). Auth off serves the
-  studio, `/api`, and `/v1`. Auth on serves `/v1` only. Agents and the studio
-  share one queue.
+  studio, `/api`, `/v1`, and `/mcp`. Auth on serves `/v1` and `/mcp` only.
+  Agents and the studio share one queue.
 - **No other engines:** `tests/test_spec_lock.py` scans this project's source for
   forbidden imports and vendor names.
 - **No GPU in tests:** the default backend under `pytest` is
