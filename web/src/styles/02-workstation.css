@@ -401,7 +401,7 @@ kbd {
   align-items: center;
   gap: 10px;
   border-bottom: 1px solid var(--rule);
-  padding: 8px 0;
+  padding: 8px 30px;
   font-size: 12px;
 }
 .draft-offer > span {

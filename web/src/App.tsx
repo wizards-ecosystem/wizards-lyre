@@ -1557,6 +1557,33 @@ export default function App() {
                 </div>
               )}
 
+              {saveState === "conflict" && (
+                <div className="draft-offer" role="alert">
+                  <span>
+                    {choiceMessage ||
+                      "These plans differ. Choose which to keep; they won’t be combined."}
+                  </span>
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    onClick={() => {
+                      savedPlanChoice.current += 1;
+                      setChoiceMessage("");
+                      keepConflictingEdit().catch(() => {});
+                    }}
+                  >
+                    Replace saved plan with my draft
+                  </button>
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => void loadSavedChoice()}
+                  >
+                    Discard my draft and load saved plan
+                  </button>
+                </div>
+              )}
+
               <div className="panes">
                 <PlanInspector open={planOpen}>
                   <div className="pane-heading">
@@ -1579,32 +1606,6 @@ export default function App() {
                         >
                           Retry now
                         </button>
-                      )}
-                      {saveState === "conflict" && (
-                        <>
-                          <span>
-                            These plans differ. Choose which to keep; they won’t be combined.
-                          </span>
-                          {choiceMessage && <span role="status">{choiceMessage}</span>}
-                          <button
-                            type="button"
-                            className="text-button"
-                            onClick={() => {
-                              savedPlanChoice.current += 1;
-                              setChoiceMessage("");
-                              keepConflictingEdit().catch(() => {});
-                            }}
-                          >
-                            Replace saved plan with my draft
-                          </button>
-                          <button
-                            type="button"
-                            className="text-button"
-                            onClick={() => void loadSavedChoice()}
-                          >
-                            Discard my draft and load saved plan
-                          </button>
-                        </>
                       )}
                     </div>
                     <button

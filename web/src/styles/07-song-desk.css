@@ -285,7 +285,8 @@
 }
 
 @media (max-width: 560px) {
-  .workspace-header {
+  .workspace-header,
+  .draft-offer {
     padding: 9px 14px;
   }
   .waveform {

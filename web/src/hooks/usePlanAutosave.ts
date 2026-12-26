@@ -256,7 +256,9 @@ export function usePlanAutosave({
       // Fire-and-forget from here (nothing is awaiting this save yet), but
       // still surface a failure -- flushPendingPlanSave() picks up the
       // real outcome via lastSaveOutcomeRef if something awaits it later.
-      enqueueSave().catch((err) => onError(String(err)));
+      enqueueSave().catch((err) => {
+        if (!(err instanceof ApiError && err.status === 409)) onError(String(err));
+      });
     }, PLAN_SAVE_DEBOUNCE_MS);
   }
 
