@@ -48,7 +48,7 @@ from server.v1.models import (
     TakePatch,
     UploadCreated,
 )
-from server.v1.present import available_artifact, job_object
+from server.v1.present import job_object
 from server.v1.songs import create_song as queue_song
 
 router = APIRouter(prefix="/v1")
@@ -528,10 +528,7 @@ def retry_job(
 
 def _artifact(project_id: str, take_id: str, name: str, media_type: str) -> FileResponse:
     storage.load_project(project_id)
-    candidate = storage.take_dir(project_id, take_id) / name
-    path = storage._jail(storage.config.projects_dir(), candidate)
-    if not available_artifact(path):
-        raise storage.TakeNotFound(take_id)
+    path = storage.take_artifact_path(project_id, take_id, name)
     return FileResponse(path, media_type=media_type, filename=name)
 
 

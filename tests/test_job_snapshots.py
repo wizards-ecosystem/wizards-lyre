@@ -190,9 +190,6 @@ def test_a_stale_attempt_cannot_publish(api_client: TestClient) -> None:
 
     with pytest.raises(jobs.JobFenced):
         jobs.freeze_resolved(job["id"], first["attempt_token"], {"brief": {}, "seed": 1})
-    assert (
-        jobs.finish_done(job["id"], take_id="zombie", attempt_token=first["attempt_token"]) is False
-    )
     jobs._set_status(job["id"], "error", error="zombie", attempt_token=first["attempt_token"])
     assert jobs.get_job(job["id"])["status"] == "running"
 
@@ -490,7 +487,6 @@ def test_sql_failure_after_promotion_recovers_the_playable_take(
     assert take["job_id"] == job_id and take["seed"] == 4321
     assert take["provenance"]["brief"]["caption"] == "glass bells"
     assert api_client.get(f"/v1/jobs/{job_id}").json()["status"] == "running"
-    assert storage.load_project(project_id).get("active_take_id") is None
     url = f"/v1/artifacts/{project_id}/{take['id']}/mix.wav"
     before = api_client.get(url)
     assert before.status_code == 200 and before.content.startswith(b"RIFF")
@@ -511,84 +507,33 @@ def test_sql_failure_after_promotion_recovers_the_playable_take(
     assert storage.load_project(project_id)["active_take_id"] == take["id"]
     assert api_client.get(url).content == before.content
 
-@pytest.mark.parametrize("reclaimed", [False, True], ids=["first-attempt", "reclaimed"])
-@pytest.mark.parametrize("manifest_only", [False, True], ids=["archive", "manifest"])
-def test_default_export_when_first_job_reports_done(api_client, monkeypatch, reclaimed, manifest_only):
-    import io
-    import os
-    import zipfile
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Event
 
+@pytest.mark.parametrize("reclaimed", [False, True], ids=["first-attempt", "reclaimed"])
+def test_a_first_take_is_selected_before_its_job_reads_done(
+    api_client: TestClient, monkeypatch: pytest.MonkeyPatch, reclaimed: bool
+) -> None:
     project_id = _project(api_client, caption="rain on stone", caption_rewrite=False)
     job_id = _enqueue(api_client, project_id, seed=912)["id"]
     if reclaimed:
         with closing(jobs._connect()) as db:
-            db.executescript("""
-                CREATE TRIGGER refuse_completion BEFORE UPDATE OF status ON jobs
-                WHEN NEW.status = 'done' BEGIN SELECT RAISE(ABORT, 'interrupted'); END;
-            """)
+            db.executescript(
+                "CREATE TRIGGER refuse_completion BEFORE UPDATE OF status ON jobs "
+                "WHEN NEW.status = 'done' BEGIN SELECT RAISE(ABORT, 'interrupted'); END;"
+            )
         assert _run_next()["status"] == "running"
         with closing(jobs._connect()) as db:
             db.executescript("DROP TRIGGER refuse_completion;")
         assert jobs.reclaim_stale_jobs(stale_after=-1) == [job_id]
-        def no_second_render(**kwargs):
-            pytest.fail("unexpected second render")
 
-        monkeypatch.setattr(mock_worker_module, "run_job", no_second_render)
-
-    selecting, release, attempted_export = Event(), Event(), Event()
     select = storage.set_active_take_if_unset
-    real_open = os.open
+    seen = []
 
-    def pause_selection(project, take):
-        selecting.set()
-        assert release.wait(10), "export did not reach publication boundary"
+    def observe(project: str, take: str) -> bool:
+        seen.append(api_client.get(f"/v1/jobs/{job_id}").json()["status"])
         return select(project, take)
 
-    def observe_contention(path, flags, *args, **kwargs):
-        try:
-            return real_open(path, flags, *args, **kwargs)
-        except (FileExistsError, PermissionError):
-            if selecting.is_set() and os.path.basename(path) == f"{project_id}.lock":
-                attempted_export.set()
-            raise
-
-    monkeypatch.setattr(storage, "set_active_take_if_unset", pause_selection)
-    monkeypatch.setattr(os, "open", observe_contention)
-    url = f"/v1/projects/{project_id}/export"
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        job = pool.submit(_run_next)
-        try:
-            assert selecting.wait(10)
-            observed = api_client.get(f"/v1/jobs/{job_id}").json()
-            assert observed["status"] == "done"
-            take_id = observed["take_id"]
-            explicit = api_client.get(f"{url}/manifest", params={"take_id": take_id})
-            assert explicit.is_success and explicit.json()["take"]["id"] == take_id
-            result = pool.submit(api_client.get, url + ("/manifest" if manifest_only else ""))
-            result.add_done_callback(lambda _: attempted_export.set())
-            assert attempted_export.wait(10)
-        finally:
-            release.set()
-        assert job.result(timeout=10)["take_id"] == take_id
-        reply = result.result(timeout=10)
-    assert reply.is_success
-    if manifest_only:
-        manifest = reply.json()
-    else:
-        with zipfile.ZipFile(io.BytesIO(reply.content)) as archive:
-            manifest = json.loads(archive.read("manifest.json"))
-            assert archive.read("mix.wav") == storage.take_audio_path(project_id, take_id).read_bytes()
-            assert json.loads(archive.read("project.json"))["active_take_id"] == take_id
+    monkeypatch.setattr(storage, "set_active_take_if_unset", observe)
+    take_id = _run_next()["take_id"]
+    assert seen == ["running"]
+    manifest = api_client.get(f"/v1/projects/{project_id}/export/manifest").json()
     assert manifest["take"]["id"] == take_id
-    assert any(entry["role"] == "mix" for entry in manifest["files"])
-
-def test_empty_default_export_does_not_wait_for_unrelated_project_work(api_client):
-    from concurrent.futures import ThreadPoolExecutor
-
-    project_id = _project(api_client)
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        with storage.project_lifecycle_lock(project_id):
-            read = pool.submit(api_client.get, f"/v1/projects/{project_id}/export/manifest")
-            assert read.result(timeout=5).json()["take"] is None

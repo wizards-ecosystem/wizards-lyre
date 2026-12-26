@@ -234,9 +234,7 @@ def test_export_leaves_incomplete_optional_artifacts_out(client: TestClient) -> 
     manifests = [
         client.get(endpoint + "/manifest").json(),
         json.loads(_archive(client, endpoint).read("manifest.json")),
-        json.loads(
-            _archive(client, f"/api/projects/{project_id}/export").read("manifest.json")
-        ),
+        json.loads(_archive(client, f"/api/projects/{project_id}/export").read("manifest.json")),
     ]
     for manifest in manifests:
         assert any(
@@ -262,7 +260,9 @@ def test_export_leaves_incomplete_optional_artifacts_out(client: TestClient) -> 
         audio.unlink()
     unavailable = client.get(endpoint + "/manifest").json()["unavailable"]
     assert {item["take_id"] for item in unavailable if item["role"] == "stem"} == {
-        intact, empty, missing,
+        intact,
+        empty,
+        missing,
     }
 
 

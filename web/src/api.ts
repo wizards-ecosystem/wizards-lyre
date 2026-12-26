@@ -348,7 +348,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ title, query }),
     }),
-  getProject: (id: string, signal?: AbortSignal) => request<ProjectDetail>(`/api/projects/${id}`, { signal }),
+  getProject: (id: string, signal?: AbortSignal) =>
+    request<ProjectDetail>(`/api/projects/${id}`, { signal }),
   deleteProject: (id: string) => request<void>(`/api/projects/${id}`, { method: "DELETE" }),
   patchProject: (id: string, patch: Partial<Pick<Project, "title" | "dit_profile" | "favorite">>) =>
     request<Project>(`/api/projects/${id}`, {

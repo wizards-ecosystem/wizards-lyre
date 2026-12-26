@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   api,
+  ApiError,
   Job,
   JobRequest,
   Lora,
@@ -145,7 +146,9 @@ export default function App() {
   const { health, capabilities, error: healthError } = useHealth();
   // A preset preview awaiting Apply or Cancel (SPEC.md sec 16.6). Nothing is
   // written until the user applies it.
-  const [reviewedPreset, setPresetPreview] = useState<(PresetResult & { projectId: string; visit: number }) | null>(null);
+  const [reviewedPreset, setPresetPreview] = useState<
+    (PresetResult & { projectId: string; visit: number }) | null
+  >(null);
   const presetPreview = reviewedPreset?.projectId === activeId ? reviewedPreset : null;
   const [loras, setLoras] = useState<Lora[]>([]);
   // Multi-select of takes to train a style pack from (SPEC.md sec 4.4 "8+
@@ -240,7 +243,7 @@ export default function App() {
   const projectVisit = useRef(0);
   const detailReads = useRef<AbortController | null>(null);
   const savedPlanChoice = useRef(0);
-  const latestRead = useRef<{visit: number; revision: number} | null>(null);
+  const latestRead = useRef<{ visit: number; revision: number } | null>(null);
   const [choiceMessage, setChoiceMessage] = useState("");
   const openedDetailVisit = useRef<number | null>(null);
 
@@ -578,35 +581,30 @@ export default function App() {
     const visit = projectVisit.current;
     const choice = ++savedPlanChoice.current;
     const draft = savedChoice(id);
-    const current = () => !signal.aborted && projectVisit.current === visit && savedPlanChoice.current === choice && draft.current();
+    const current = () =>
+      !signal.aborted &&
+      projectVisit.current === visit &&
+      savedPlanChoice.current === choice &&
+      draft.current();
     if (!current()) return;
     setChoiceMessage("Loading saved plan. Your draft is kept until it loads.");
     try {
       const data = await api.getProject(id, signal);
       if (!current()) return;
-      const revision = data.plan?.revision;
+      const revision = data.plan.revision ?? 0;
       const observed = latestRead.current;
-      if (data.project?.id !== id || typeof revision !== "number" ||
-          !Number.isSafeInteger(revision) || revision < (savedPlanRevision(id) ?? 0) ||
-          (observed?.visit === visit && revision < observed.revision)) {
-        throw new Error("No current saved plan was returned.");
-      }
-      const { query, caption, lyrics, sections } = data.plan;
       if (
-        ![query, caption, lyrics].every((value) => typeof value === "string") ||
-        !Array.isArray(sections) ||
-        !sections.every((section) =>
-          section != null && typeof section.name === "string" &&
-          Number.isFinite(section.start_sec) && Number.isFinite(section.end_sec) &&
-          (section.lyrics === undefined || typeof section.lyrics === "string")
-        )
+        revision < (savedPlanRevision(id) ?? 0) ||
+        (observed?.visit === visit && revision < observed.revision)
       ) {
-        throw new Error("The saved plan is missing usable text or sections.");
+        throw new Error("No current saved plan was returned.");
       }
       if (!draft.accept()) return;
       latestRead.current = { visit, revision };
       setServerRevision(id, revision);
-      setDetail((current) => current?.project.id === id ? { ...current, plan: data.plan } : current);
+      setDetail((current) =>
+        current?.project.id === id ? { ...current, plan: data.plan } : current,
+      );
       setChoiceMessage("");
     } catch (error) {
       if (current()) setChoiceMessage("Your draft is still here. " + String(error));
@@ -629,9 +627,8 @@ export default function App() {
       noteRead.end();
     }
     if (signal.aborted || projectVisit.current !== visit) return;
-    const revision = data.plan?.revision;
-    if (data.project?.id === id && typeof revision === "number" && Number.isSafeInteger(revision) &&
-        revision >= 0 && (latestRead.current?.visit !== visit || revision > latestRead.current.revision)) {
+    const revision = data.plan.revision ?? 0;
+    if (latestRead.current?.visit !== visit || revision > latestRead.current.revision) {
       latestRead.current = { visit, revision };
     }
     const openingProject = openedDetailVisit.current !== visit && detail?.project.id !== id;
@@ -643,10 +640,17 @@ export default function App() {
       if (current?.project.id !== id) return data;
       const next = keepLocalPlan ? { ...data, plan: current.plan } : data;
       if (!noteRead.ids.size) return next;
-      const local = new Map(current.takes.filter((take) => noteRead.ids.has(take.id))
-        .map((take) => [take.id, take.notes] as const));
-      return { ...next, takes: data.takes.map((take) => local.has(take.id)
-        ? { ...take, notes: local.get(take.id)! } : take) };
+      const local = new Map(
+        current.takes
+          .filter((take) => noteRead.ids.has(take.id))
+          .map((take) => [take.id, take.notes] as const),
+      );
+      return {
+        ...next,
+        takes: data.takes.map((take) =>
+          local.has(take.id) ? { ...take, notes: local.get(take.id)! } : take,
+        ),
+      };
     });
     if (openingProject) offerLocalDraft(id, data.plan);
     setSelectedTakeId((current) => {
@@ -771,13 +775,6 @@ export default function App() {
     }
   }, [compare]);
 
-  // Mounts a fresh WaveSurfer instance pointed at the selected take's audio
-  // and tears it down on every change (SPEC.md sec 9.2) -- WaveSurfer owns
-  // its own <canvas>/audio element inside the container div, so leaving a
-  // stale instance running while a new one is created would leak audio
-  // decoding work and duplicate canvases. activeIdRef (not activeId) is used
-  // for the take URL because it's already kept in sync with the project
-  // actually on screen (see its own comment above); selectedTakeId is reset
   function selectTakeSource(id: string | null) {
     sourceChoice.current += 1;
     setUploadError(null);
@@ -947,11 +944,7 @@ export default function App() {
     const projectId = activeId;
     const visit = projectVisit.current;
     if (presetPreview.visit !== visit) return;
-    const revision = presetPreview.plan.revision;
-    if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) {
-      setErrorMsg("This preset preview has no valid plan revision. Request a new preview before applying.");
-      return;
-    }
+    const revision = presetPreview.plan.revision ?? 0;
     const choice = savedPlanChoice.current;
     const isCurrent = () => projectVisit.current === visit && savedPlanChoice.current === choice;
     let applying = false;
@@ -959,7 +952,7 @@ export default function App() {
       await flushPendingPlanSave();
       if (!isCurrent()) return;
       if (savedPlanRevision(projectId) !== revision) {
-        setPresetPreview((current) => current === presetPreview ? null : current);
+        setPresetPreview((current) => (current === presetPreview ? null : current));
         setErrorMsg("Reload the saved plan and preview the preset again before applying.");
         return;
       }
@@ -970,9 +963,11 @@ export default function App() {
         expectedRevision: revision,
       });
       if (!isCurrent() || !accepts(result.plan.revision)) return;
-      setPresetPreview((current) => current === presetPreview ? null : current);
+      setPresetPreview((current) => (current === presetPreview ? null : current));
       if (hasPendingPlanEdit()) {
-        setErrorMsg("The preset was saved. Your draft is still here. Loading the saved plan keeps the preset; replacing it with your draft discards those preset changes.");
+        setErrorMsg(
+          "The preset was saved. Your draft is still here. Loading the saved plan keeps the preset; replacing it with your draft discards those preset changes.",
+        );
         return;
       }
       setServerRevision(projectId, result.plan.revision);
@@ -981,8 +976,8 @@ export default function App() {
       );
     } catch (err) {
       if (!isCurrent()) return;
-      if (applying && err instanceof Error && "status" in err && err.status === 409) {
-        setPresetPreview((current) => current === presetPreview ? null : current);
+      if (applying && err instanceof ApiError && err.status === 409) {
+        setPresetPreview((current) => (current === presetPreview ? null : current));
         setErrorMsg("The saved plan changed. Preview the preset again before applying.");
       } else {
         setErrorMsg(String(err));
@@ -1587,7 +1582,9 @@ export default function App() {
                       )}
                       {saveState === "conflict" && (
                         <>
-                          <span>These plans differ. Choose which to keep; they won’t be combined.</span>
+                          <span>
+                            These plans differ. Choose which to keep; they won’t be combined.
+                          </span>
                           {choiceMessage && <span role="status">{choiceMessage}</span>}
                           <button
                             type="button"
@@ -1966,7 +1963,8 @@ export default function App() {
                           </button>
                         </div>
                         <p className="empty-copy">
-                          Cue times are waveform notes, not generation instructions. Use tags like [Bridge] in Lyrics to suggest a section change.
+                          Cue times are waveform notes, not generation instructions. Use tags like
+                          [Bridge] in Lyrics to suggest a section change.
                         </p>
                         {detail.plan.sections.length === 0 && (
                           <p className="empty-copy">

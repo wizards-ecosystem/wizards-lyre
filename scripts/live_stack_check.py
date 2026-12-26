@@ -201,8 +201,7 @@ def wav_stats(data: bytes) -> tuple[float, float, int]:
         samples = (byte - 128 for byte in raw)
     elif width == 3:
         samples = (
-            int.from_bytes(raw[i : i + 3], "little", signed=True)
-            for i in range(0, len(raw), 3)
+            int.from_bytes(raw[i : i + 3], "little", signed=True) for i in range(0, len(raw), 3)
         )
     elif width in (2, 4):
         unpacked = array.array("h" if width == 2 else "i")

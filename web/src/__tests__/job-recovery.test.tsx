@@ -235,7 +235,7 @@ describe("Plan save continuity (SPEC.md sec 16.6)", () => {
     expect(app.server.state.detail.plan.caption).toBe("theirs");
     expect((screen.getByLabelText("Caption") as HTMLInputElement).value).toBe("mine");
 
-    fireEvent.click(screen.getByRole("button", { name: "Keep my edits" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace saved plan with my draft" }));
     await screen.findByText("Saved");
     expect(app.server.state.detail.plan.caption).toBe("mine");
   });

@@ -161,7 +161,8 @@ export function usePlanAutosave({
         // (TypeScript still sees the null assigned above).
         const newer = pendingSaveRef.current as { projectId: string; plan: Plan } | null;
         const owner = ownedDraft.current;
-        const stillOwns = owner?.projectId === pending.projectId &&
+        const stillOwns =
+          owner?.projectId === pending.projectId &&
           owner.plan === (newer ?? pending).plan &&
           JSON.stringify(readLocalDraft(pending.projectId)) === JSON.stringify(owner);
         if (newer === null) {
@@ -274,8 +275,12 @@ export function usePlanAutosave({
     const pending = pendingSaveRef.current;
     const outcome = lastSaveOutcomeRef.current;
     const owner = ownedDraft.current;
-    const current = () => pending !== null && conflicted.current === pending && pending.projectId === projectId &&
-      pendingSaveRef.current === pending && lastSaveOutcomeRef.current === outcome &&
+    const current = () =>
+      pending !== null &&
+      conflicted.current === pending &&
+      pending.projectId === projectId &&
+      pendingSaveRef.current === pending &&
+      lastSaveOutcomeRef.current === outcome &&
       inFlightRef.current === 0;
     return {
       current,
@@ -287,8 +292,11 @@ export function usePlanAutosave({
         pendingSaveRef.current = null;
         conflicted.current = null;
         lastSaveOutcomeRef.current = Promise.resolve();
-        if (owner?.projectId === projectId && owner.plan === pending?.plan &&
-            JSON.stringify(readLocalDraft(projectId)) === JSON.stringify(owner)) {
+        if (
+          owner?.projectId === projectId &&
+          owner.plan === pending?.plan &&
+          JSON.stringify(readLocalDraft(projectId)) === JSON.stringify(owner)
+        ) {
           clearLocalDraft(projectId);
         }
         ownedDraft.current = null;

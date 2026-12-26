@@ -223,6 +223,7 @@ LORA_GRADIENT_ACCUMULATION_STEPS = 4
 
 
 def _download_flags(model: str) -> str:
+    names: tuple[str, ...]
     if model == "main":
         names = (DIT_CHECKPOINTS["iterate"], *SHARED_CHECKPOINTS)
     elif model in DIT_CHECKPOINTS.values():

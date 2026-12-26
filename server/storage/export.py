@@ -25,7 +25,6 @@ from typing import Any
 
 from server.generation import artifacts
 from server.storage.errors import TakeArtifactEmpty, TakeNotFound
-from server.storage.locks import wait_for_take_selection
 from server.storage.paths import _sanitize_component
 from server.storage.projects import load_plan, load_project
 from server.storage.takes import get_take, list_takes, take_audio_path, take_lrc_path
@@ -78,17 +77,11 @@ def _assert_safe_zip_member(name: str) -> str:
     return name
 
 
-def _export_project(project_id: str, take_id: str | None) -> dict:
-    if take_id is None:
-        wait_for_take_selection(project_id)
-    return load_project(project_id)
-
-
 def _selected_take(project_id: str, project: dict, take_id: str | None) -> dict | None:
     """The take to deliver: the named one, else the active one, else None
     (a project nothing has been kept in yet)."""
-    selected = take_id if take_id is not None else project.get("active_take_id")
-    if take_id is None and not selected:
+    selected = project.get("active_take_id") if take_id is None else take_id
+    if selected is None:
         return None
     try:
         take = get_take(project_id, selected)
@@ -139,7 +132,8 @@ def _plan_members(project_id: str, take: dict | None, include_stems: bool) -> di
             files.append(("lrc", "lyrics.lrc", lrc, take))
     if include_stems:
         stems = [
-            stem for stem in list_takes(project_id)
+            stem
+            for stem in list_takes(project_id)
             if stem.get("task_type") in STEM_TASK_TYPES and stem.get("error") is None
         ]
         for stem_take in stems:
@@ -240,7 +234,7 @@ def build_export_manifest(
     """The manifest the ZIP would carry, without building the ZIP. Member
     hashes are computed from the files on disk (project.json and plan.json
     as they would be serialized)."""
-    project = _export_project(project_id, take_id)
+    project = load_project(project_id)
     take = _selected_take(project_id, project, take_id)
     plan = _plan_members(project_id, take, include_stems)
     members = [
@@ -265,7 +259,7 @@ def build_export_zip(
     as a stem (reviewer-flagged). Audio members are added with
     `ZipFile.write()`, which streams each file in chunks rather than holding
     a second full copy in memory."""
-    project = _export_project(project_id, take_id)
+    project = load_project(project_id)
     take = _selected_take(project_id, project, take_id)
     plan = _plan_members(project_id, take, include_stems)
     members: list[dict] = []

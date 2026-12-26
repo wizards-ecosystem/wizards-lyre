@@ -587,11 +587,14 @@ def reclaim_stale_jobs(stale_after: float = STALE_AFTER_SEC) -> list[str]:
     instead of retried forever. Called at worker startup and on every poll
     (see `worker/run_worker.py`).
 
-    Before failing a final generate attempt, reconcile any take already published
-    locally. A staging directory is not a published take.
+    A final attempt whose take already reached takes/ is finished with that
+    take instead of failed. One that cannot be read or recorded right now
+    stays `running` for the next poll.
     """
+    from server.jobs.runner import committed_take_for_job, finish_committed_take
+
     reclaimed: list[str] = []
-    final_attempts: list[tuple[str, str, str | None, str]] = []
+    committed: list[tuple[str, str, str | None, str]] = []
     with closing(_connect()) as conn:
         conn.execute("BEGIN IMMEDIATE")
         rows = conn.execute(
@@ -630,8 +633,15 @@ def reclaim_stale_jobs(stale_after: float = STALE_AFTER_SEC) -> list[str]:
                 )
             if error is not None:
                 if row["action"] in GENERATE_SHAPED:
-                    final_attempts.append((row["project_id"], row["id"], row["attempt_token"], error))
-                    continue
+                    try:
+                        take_id = committed_take_for_job(row["project_id"], row["id"])
+                    except (OSError, ValueError):
+                        continue
+                    if take_id is not None:
+                        committed.append(
+                            (row["project_id"], row["id"], row["attempt_token"], take_id)
+                        )
+                        continue
                 conn.execute(
                     "UPDATE jobs SET status = 'error', error = ?, attempt_token = NULL, "
                     "updated_at = ? WHERE id = ?",
@@ -647,12 +657,9 @@ def reclaim_stale_jobs(stale_after: float = STALE_AFTER_SEC) -> list[str]:
                 )
             reclaimed.append(row["id"])
         conn.commit()
-    if final_attempts:
-        from server.jobs.runner import settle_final_attempt
-
-        for project_id, job_id, token, error in final_attempts:
-            if settle_final_attempt(project_id, job_id, token, stale_after, error):
-                reclaimed.append(job_id)
+    for project_id, job_id, token, take_id in committed:
+        if finish_committed_take(project_id, job_id, token, take_id):
+            reclaimed.append(job_id)
     return reclaimed
 
 
@@ -720,27 +727,19 @@ def mark_cancelled(job_id: str, attempt_token: str | None = None) -> None:
 def finish_done(
     job_id: str,
     *,
-    take_id: str | None = None,
-    lora_id: str | None = None,
-    attempt_token: str | None = None,
-    render_backend: str | None = None,
+    lora_id: str,
 ) -> bool:
-    """Mark a running job `done` unless cancel won the race. Returns False
-    when `cancel_requested` is set, the job is no longer `running`, or (with
-    `attempt_token`) another attempt owns it, so the caller can drop the
-    audio instead of publishing it."""
+    """Mark a running training job `done` unless cancel won the race.
+    Returns False when `cancel_requested` is set or the job is no longer
+    `running`, so the caller can drop the style pack."""
     query = (
-        "UPDATE jobs SET status = 'done', take_id = ?, lora_id = ?, render_backend = ?, error = NULL, "
+        "UPDATE jobs SET status = 'done', lora_id = ?, error = NULL, "
         "stage = 'writing_take', updated_at = ? "
         "WHERE id = ? AND status = 'running' AND cancel_requested = 0"
     )
-    args: tuple = (take_id, lora_id, render_backend, _now(), job_id)
-    if attempt_token is not None:
-        query += " AND attempt_token = ?"
-        args = (*args, attempt_token)
     with closing(_connect()) as conn:
         conn.execute("BEGIN IMMEDIATE")
-        cursor = conn.execute(query, args)
+        cursor = conn.execute(query, (lora_id, _now(), job_id))
         won = cursor.rowcount == 1
         conn.commit()
     return won

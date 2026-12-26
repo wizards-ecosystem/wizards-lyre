@@ -54,18 +54,23 @@ def _writers_running() -> str | None:
             conn.row_factory = sqlite3.Row
             try:
                 tables = {
-                    row[0] for row in conn.execute(
+                    row[0]
+                    for row in conn.execute(
                         "SELECT lower(name) FROM sqlite_master "
                         "WHERE lower(name) IN ('worker_lease', 'jobs')"
                     )
                 }
                 lease = (
                     conn.execute("SELECT heartbeat_at FROM worker_lease WHERE id = 1").fetchone()
-                    if "worker_lease" in tables else None
+                    if "worker_lease" in tables
+                    else None
                 )
                 running = (
-                    conn.execute("SELECT COUNT(*) AS n FROM jobs WHERE status = 'running'").fetchone()
-                    if "jobs" in tables else None
+                    conn.execute(
+                        "SELECT COUNT(*) AS n FROM jobs WHERE status = 'running'"
+                    ).fetchone()
+                    if "jobs" in tables
+                    else None
                 )
             except sqlite3.DatabaseError as exc:
                 raise BackupError("cannot verify that database writers have stopped") from exc

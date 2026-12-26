@@ -2,7 +2,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { api } from "../api";
-import { createMockLyreServer, makeProjectDetail, makeProjectSummary, makeTake, makeTakes } from "../test/mockServer";
+import {
+  createMockLyreServer,
+  makeProjectDetail,
+  makeProjectSummary,
+  makeTake,
+  makeTakes,
+} from "../test/mockServer";
 import { renderOpenedProject, type OpenedProject } from "../test/renderApp";
 
 const waveform = vi.hoisted(() => ({
@@ -44,11 +50,15 @@ describe("Resonance Workbench interactions", () => {
     const server = createMockLyreServer();
     const next = makeProjectDetail([makeTake("only-b", 34)]);
     next.project = { ...next.project, id: "proj-b", title: "Second project" };
-    server.state.projects.push(makeProjectSummary({ id: next.project.id, title: next.project.title }));
+    server.state.projects.push(
+      makeProjectSummary({ id: next.project.id, title: next.project.title }),
+    );
     server.install();
     const original = api.getProject;
     let release!: () => void;
-    const waiting = new Promise<void>((resolve) => { release = resolve; });
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const read = vi.spyOn(api, "getProject").mockImplementation(async (id) => {
       if (id !== next.project.id) return original(id);
       await waiting;
@@ -66,10 +76,14 @@ describe("Resonance Workbench interactions", () => {
       expect(screen.queryByRole("listitem", { name: /seed 1001/ })).toBeNull();
       fireEvent.keyDown(window, { key: "ArrowDown" });
       fireEvent.keyDown(window, { key: "g" });
-      await act(async () => { release(); });
+      await act(async () => {
+        release();
+      });
       await screen.findByRole("heading", { name: "Second project" });
       expect(server.jobRequests()).toHaveLength(0);
-      expect(urls.mock.calls.some(([project, take]) => project === "proj-b" && take !== "only-b")).toBe(false);
+      expect(
+        urls.mock.calls.some(([project, take]) => project === "proj-b" && take !== "only-b"),
+      ).toBe(false);
       fireEvent.click(screen.getByRole("listitem", { name: /seed 1034/ }));
       fireEvent.click(screen.getByRole("button", { name: "Cover" }));
       await waitFor(() => expect(server.jobRequests("cover")).toHaveLength(1));
@@ -110,49 +124,60 @@ describe("Resonance Workbench interactions", () => {
     expect(takes.getAttribute("aria-selected")).toBe("true");
   });
 
-  it.each(["success", "error"] as const)("ignores a late %s from an earlier visit to the same project", async (outcome) => {
-    const server = createMockLyreServer();
-    const first = makeProjectDetail([makeTake("obsolete", 71)]);
-    const latest = makeProjectDetail([makeTake("current", 72)]);
-    latest.plan.query = "current plan";
-    const other = makeProjectDetail([]);
-    other.project = { ...other.project, id: "proj-b", title: "Second project" };
-    server.state.projects.push(makeProjectSummary({ id: other.project.id, title: other.project.title }));
-    server.install();
-    let release!: () => void;
-    const waiting = new Promise<void>((resolve) => { release = resolve; });
-    let visits = 0;
-    const read = vi.spyOn(api, "getProject").mockImplementation(async (id) => {
-      if (id === other.project.id) return other;
-      if (++visits > 1) return latest;
-      await waiting;
-      if (outcome === "error") throw new Error("previous visit failed");
-      return first;
-    });
-    const mounted = render(<App />);
-    try {
-      const openA = await screen.findByRole("button", { name: "Open Test Song" });
-      fireEvent.click(openA);
-      await waitFor(() => expect(visits).toBe(1));
-      fireEvent.click(screen.getByRole("button", { name: "Open Second project" }));
-      await screen.findByRole("heading", { name: "Second project" });
-      fireEvent.click(screen.getByRole("button", { name: "Open Test Song" }));
-      const current = await screen.findByRole("listitem", { name: /seed 1072/ });
-      const prompt = screen.getByPlaceholderText("Describe the song you want to explore...") as HTMLTextAreaElement;
-      expect(prompt.value).toBe("current plan");
-      await act(async () => { release(); });
-      expect(screen.queryByRole("listitem", { name: /seed 1071/ })).toBeNull();
-      expect(screen.getByRole("listitem", { name: /seed 1072/ })).toBe(current);
-      expect(current.className).toContain("selected");
-      expect(prompt.value).toBe("current plan");
-      expect(screen.queryByText(/previous visit failed/)).toBeNull();
-    } finally {
-      release();
-      mounted.unmount();
-      read.mockRestore();
-      server.uninstall();
-    }
-  });
+  it.each(["success", "error"] as const)(
+    "ignores a late %s from an earlier visit to the same project",
+    async (outcome) => {
+      const server = createMockLyreServer();
+      const first = makeProjectDetail([makeTake("obsolete", 71)]);
+      const latest = makeProjectDetail([makeTake("current", 72)]);
+      latest.plan.query = "current plan";
+      const other = makeProjectDetail([]);
+      other.project = { ...other.project, id: "proj-b", title: "Second project" };
+      server.state.projects.push(
+        makeProjectSummary({ id: other.project.id, title: other.project.title }),
+      );
+      server.install();
+      let release!: () => void;
+      const waiting = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let visits = 0;
+      const read = vi.spyOn(api, "getProject").mockImplementation(async (id) => {
+        if (id === other.project.id) return other;
+        if (++visits > 1) return latest;
+        await waiting;
+        if (outcome === "error") throw new Error("previous visit failed");
+        return first;
+      });
+      const mounted = render(<App />);
+      try {
+        const openA = await screen.findByRole("button", { name: "Open Test Song" });
+        fireEvent.click(openA);
+        await waitFor(() => expect(visits).toBe(1));
+        fireEvent.click(screen.getByRole("button", { name: "Open Second project" }));
+        await screen.findByRole("heading", { name: "Second project" });
+        fireEvent.click(screen.getByRole("button", { name: "Open Test Song" }));
+        const current = await screen.findByRole("listitem", { name: /seed 1072/ });
+        const prompt = screen.getByPlaceholderText(
+          "Describe the song you want to explore...",
+        ) as HTMLTextAreaElement;
+        expect(prompt.value).toBe("current plan");
+        await act(async () => {
+          release();
+        });
+        expect(screen.queryByRole("listitem", { name: /seed 1071/ })).toBeNull();
+        expect(screen.getByRole("listitem", { name: /seed 1072/ })).toBe(current);
+        expect(current.className).toContain("selected");
+        expect(prompt.value).toBe("current plan");
+        expect(screen.queryByText(/previous visit failed/)).toBeNull();
+      } finally {
+        release();
+        mounted.unmount();
+        read.mockRestore();
+        server.uninstall();
+      }
+    },
+  );
 
   it("announces plan autosave progress and completion", async () => {
     app = await renderOpenedProject();

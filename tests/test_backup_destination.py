@@ -18,10 +18,15 @@ class BackupDestinationTests(unittest.TestCase):
         self.root = Path(directory.name)
         self.projects = self.root / "projects"
         self.projects.mkdir()
-        self.enterContext(patch.dict(os.environ, {
-            "LYRE_PROJECTS_DIR": str(self.projects),
-            "LYRE_DB_PATH": str(self.projects / "lyre.db"),
-        }))
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                {
+                    "LYRE_PROJECTS_DIR": str(self.projects),
+                    "LYRE_DB_PATH": str(self.projects / "lyre.db"),
+                },
+            )
+        )
         self.enterContext(patch.object(backup, "_writers_running", return_value=None))
 
     def run_backup(self, destination):

@@ -55,8 +55,9 @@ free under `projects/`.
 
 Another tab, an agent, or a finished planned render saved the plan after
 this page last read it. Your edit is still on screen and in the browser's
-local draft. **Keep my edits** writes it over the newer plan; **Use saved
-plan** discards it and loads the saved one.
+local draft. **Replace saved plan with my draft** writes it over the newer
+plan; **Discard my draft and load saved plan** drops it, and only once the
+saved plan has loaded.
 
 ## "Save failed, retrying"
 

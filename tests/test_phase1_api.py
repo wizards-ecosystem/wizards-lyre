@@ -390,7 +390,8 @@ def test_project_json_updates_are_serialized_across_threads(
 
     project = storage.create_project(title="Race")
     project_id = project["id"]
-    take_id = storage.new_id()
+    take_id, take_dir = storage.allocate_take_dir(project_id)
+    (take_dir / "mix.wav").write_bytes(b"audio")
 
     real_write_json = storage.jsonio._write_json
     project_path = storage.project_json_path(project_id)

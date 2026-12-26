@@ -20,14 +20,17 @@ export function usePlaybackOwner() {
 
   // WaveSurfer keeps its audio inside a shadow root. Neither its play event
   // nor the element itself is visible to the document listener and query.
-  const register = useCallback((el: HTMLMediaElement) => {
-    registered.current.add(el);
-    el.addEventListener("play", onPlay);
-    return () => {
-      el.removeEventListener("play", onPlay);
-      registered.current.delete(el);
-    };
-  }, [onPlay]);
+  const register = useCallback(
+    (el: HTMLMediaElement) => {
+      registered.current.add(el);
+      el.addEventListener("play", onPlay);
+      return () => {
+        el.removeEventListener("play", onPlay);
+        registered.current.delete(el);
+      };
+    },
+    [onPlay],
+  );
 
   return { register };
 }

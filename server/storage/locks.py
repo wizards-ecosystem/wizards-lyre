@@ -6,7 +6,7 @@ import os
 import threading
 import time
 from collections.abc import Iterator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import contextmanager
 
 from server.storage.paths import jailed_path
 
@@ -35,20 +35,20 @@ _PROJECT_LOCK_STATE = threading.local()
 
 
 @contextmanager
-def _project_lock(project_id: str, *, directory: str = ".project-locks") -> Iterator[None]:
+def _project_lock(project_id: str) -> Iterator[None]:
     # Keep lifecycle locks outside the project directory.  A lock inside
     # projects/<id> disappears during rmtree, allowing a waiting writer to
     # create a fresh lock (and project directory) while deletion still owns
     # the old, unlinked lock file.
-    lock_path = jailed_path(directory, f"{project_id}.lock")
+    lock_path = jailed_path(".project-locks", f"{project_id}.lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     held = getattr(_PROJECT_LOCK_STATE, "held", {})
-    if held.get(lock_path, 0):
-        held[lock_path] += 1
+    if held.get(project_id, 0):
+        held[project_id] += 1
         try:
             yield
         finally:
-            held[lock_path] -= 1
+            held[project_id] -= 1
         return
     deadline = time.monotonic() + _PROJECT_LOCK_TIMEOUT_SEC
     fd: int | None = None
@@ -78,7 +78,7 @@ def _project_lock(project_id: str, *, directory: str = ".project-locks") -> Iter
                 raise TimeoutError(f"timed out waiting for project lock: {project_id}") from None
             time.sleep(_PROJECT_LOCK_POLL_SEC)
     try:
-        held[lock_path] = 1
+        held[project_id] = 1
         _PROJECT_LOCK_STATE.held = held
         stop_refresh = threading.Event()
 
@@ -95,7 +95,7 @@ def _project_lock(project_id: str, *, directory: str = ".project-locks") -> Iter
     finally:
         stop_refresh.set()
         refresh_thread.join()
-        del held[lock_path]
+        del held[project_id]
         os.close(fd)
         try:
             lock_path.unlink()
@@ -108,14 +108,3 @@ def _project_lock(project_id: str, *, directory: str = ".project-locks") -> Iter
 # Deletion takes this same cross-process lock and therefore waits until the
 # complete operation, not merely one metadata write, has finished.
 project_lifecycle_lock = _project_lock
-
-
-def take_selection_lock(project_id: str) -> AbstractContextManager[None]:
-    return _project_lock(project_id, directory=".take-selection-locks")
-
-
-def wait_for_take_selection(project_id: str) -> None:
-    # No writes for uncontended exports, and no waiting behind a LoRA training run.
-    if jailed_path(".take-selection-locks", f"{project_id}.lock").is_file():
-        with take_selection_lock(project_id):
-            pass

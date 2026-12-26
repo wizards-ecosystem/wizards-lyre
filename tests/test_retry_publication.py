@@ -40,6 +40,7 @@ def test_worker_claims_retry_with_its_original_brief_and_seed(api_client):
     assert done["status"] == "done", done["error"]
     take = storage.get_take(project, done["take_id"])
     assert take["seed"] == original["resolved"]["seed"]
-    assert take["provenance"]["brief"]["content_hash"] == (
-        original["resolved"]["brief"]["content_hash"]
+    assert (
+        take["provenance"]["brief"]["content_hash"]
+        == (original["resolved"]["brief"]["content_hash"])
     )

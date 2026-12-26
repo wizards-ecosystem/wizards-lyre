@@ -23,8 +23,12 @@ class BackupWriterCheckTests(unittest.TestCase):
                 conn.executescript(setup)
                 conn.commit()
             with (
-                patch.dict(os.environ, {"LYRE_PROJECTS_DIR": str(projects), "LYRE_DB_PATH": str(source)}),
-                patch.object(backup.socket, "create_connection", side_effect=ConnectionRefusedError),
+                patch.dict(
+                    os.environ, {"LYRE_PROJECTS_DIR": str(projects), "LYRE_DB_PATH": str(source)}
+                ),
+                patch.object(
+                    backup.socket, "create_connection", side_effect=ConnectionRefusedError
+                ),
                 redirect_stdout(io.StringIO()) as output,
                 redirect_stderr(io.StringIO()) as error,
             ):
@@ -37,13 +41,20 @@ class BackupWriterCheckTests(unittest.TestCase):
                 self.assertTrue((destination / "backup.json").is_file())
 
     def test_running_job_without_a_lease_table(self):
-        self.check("CREATE TABLE jobs(status TEXT); INSERT INTO jobs VALUES('running');",
-                   1, "job(s) are marked running")
+        self.check(
+            "CREATE TABLE jobs(status TEXT); INSERT INTO jobs VALUES('running');",
+            1,
+            "job(s) are marked running",
+        )
 
     def test_active_lease_without_a_jobs_table(self):
         now = datetime.now(UTC).isoformat()
-        self.check("CREATE TABLE worker_lease(id INTEGER, heartbeat_at TEXT); "
-                   f"INSERT INTO worker_lease VALUES(1, '{now}');", 1, "a worker is running")
+        self.check(
+            "CREATE TABLE worker_lease(id INTEGER, heartbeat_at TEXT); "
+            f"INSERT INTO worker_lease VALUES(1, '{now}');",
+            1,
+            "a worker is running",
+        )
 
     def test_unreadable_job_status_is_not_evidence_of_stopped_writers(self):
         self.check("CREATE TABLE jobs(legacy_state TEXT);", 1, "cannot verify")
@@ -52,5 +63,6 @@ class BackupWriterCheckTests(unittest.TestCase):
         self.check("CREATE TABLE old_metadata(value TEXT);", 0, "backed up")
 
     def test_completed_legacy_job_is_still_backed_up(self):
-        self.check("CREATE TABLE jobs(status TEXT); INSERT INTO jobs VALUES('completed');",
-                   0, "backed up")
+        self.check(
+            "CREATE TABLE jobs(status TEXT); INSERT INTO jobs VALUES('completed');", 0, "backed up"
+        )

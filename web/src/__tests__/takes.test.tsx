@@ -125,7 +125,7 @@ describe("Takes pane controls", () => {
     );
     expect(exportLink.getAttribute("download")).toBe("Test Song-export.zip");
 
-    fireEvent.click(screen.getByLabelText("Include stems"));
+    fireEvent.click(screen.getByLabelText("Include project stems (Extract/Lego)"));
 
     expect(screen.getByRole("link", { name: "Export project (.zip)" }).getAttribute("href")).toBe(
       `/api/projects/${PROJECT_ID}/export?include_stems=false`,

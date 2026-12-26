@@ -13,10 +13,17 @@ from worker import mock_worker
 class ReclaimedDeliveryTest(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch.dict(os.environ, {
-            "LYRE_PROJECTS_DIR": str(root / "projects"), "LYRE_DB_PATH": str(root / "jobs.db"),
-            "LYRE_OUTPUT_DIR": str(root / "output"), "LYRE_WORKER": "mock",
-        }))
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                {
+                    "LYRE_PROJECTS_DIR": str(root / "projects"),
+                    "LYRE_DB_PATH": str(root / "jobs.db"),
+                    "LYRE_OUTPUT_DIR": str(root / "output"),
+                    "LYRE_WORKER": "mock",
+                },
+            )
+        )
         self.enterContext(patch.object(queue, "free_disk_bytes", return_value=10**12))
         jobs.init_db()
         self.project = storage.create_project("Restart", query="synthetic music")["id"]
@@ -39,7 +46,8 @@ class ReclaimedDeliveryTest(unittest.TestCase):
         if not publish:
             return None
         self.sql("""CREATE TRIGGER delay_completion BEFORE UPDATE OF status ON jobs
-                    WHEN NEW.status='done' BEGIN SELECT RAISE(ABORT,'fixture: lost completion'); END""")
+                    WHEN NEW.status='done'
+                    BEGIN SELECT RAISE(ABORT,'fixture: lost completion'); END""")
         jobs.run_claimed_job(claim)
         (take,) = storage.list_takes(self.project)
         self.assertEqual(take["job_id"], self.job)
@@ -49,7 +57,9 @@ class ReclaimedDeliveryTest(unittest.TestCase):
         return take["id"]
 
     def recover(self):
-        self.enterContext(patch.object(mock_worker, "run_job", side_effect=AssertionError("rendered twice")))
+        self.enterContext(
+            patch.object(mock_worker, "run_job", side_effect=AssertionError("rendered twice"))
+        )
         jobs.init_db()
         self.assertEqual(jobs.reclaim_stale_jobs(stale_after=-1), [self.job])
         self.assertFalse(jobs.process_one_queued_job())
@@ -61,10 +71,14 @@ class ReclaimedDeliveryTest(unittest.TestCase):
         result = self.recover()
         self.assertEqual((result["status"], result["take_id"]), ("done", take_id))
         with closing(jobs._connect()) as db:
-            backend = db.execute("SELECT render_backend FROM jobs WHERE id=?", (self.job,)).fetchone()[0]
+            backend = db.execute(
+                "SELECT render_backend FROM jobs WHERE id=?", (self.job,)
+            ).fetchone()[0]
         self.assertEqual(backend, "mock")
         self.assertEqual(storage.load_project(self.project)["active_take_id"], take_id)
-        self.assertEqual(storage.build_export_manifest(self.project, include_stems=False)["take"]["id"], take_id)
+        self.assertEqual(
+            storage.build_export_manifest(self.project, include_stems=False)["take"]["id"], take_id
+        )
         self.assertEqual([t["id"] for t in storage.list_takes(self.project)], [take_id])
         self.assertEqual(storage.take_audio_path(self.project, take_id).read_bytes(), before)
 
@@ -97,7 +111,8 @@ class ReclaimedDeliveryTest(unittest.TestCase):
     def test_completion_write_can_wait_another_poll_without_requeue(self):
         take = self.prepare(remote=False, publish=True)
         self.sql("""CREATE TRIGGER still_busy BEFORE UPDATE OF status ON jobs
-                    WHEN NEW.status='done' BEGIN SELECT RAISE(ABORT,'completion still unavailable'); END""")
+                    WHEN NEW.status='done'
+                    BEGIN SELECT RAISE(ABORT,'completion still unavailable'); END""")
         self.assertEqual(jobs.reclaim_stale_jobs(stale_after=-1), [])
         self.assertFalse(jobs.process_one_queued_job())
         self.assertEqual(jobs.read_job(self.job)["status"], "running")
@@ -106,7 +121,9 @@ class ReclaimedDeliveryTest(unittest.TestCase):
 
     def test_unreadable_take_does_not_stop_other_queue_work(self):
         take = self.prepare(remote=True, publish=True)
-        with patch.object(storage, "list_takes", side_effect=PermissionError("temporarily unreadable")):
+        with patch.object(
+            storage, "list_takes", side_effect=PermissionError("temporarily unreadable")
+        ):
             self.assertEqual(jobs.reclaim_stale_jobs(stale_after=-1), [])
         self.assertEqual(jobs.get_job(self.job)["status"], "running")
         self.assertEqual(self.recover()["take_id"], take)

@@ -239,7 +239,6 @@ describe("Studio loop: Generate/Cover/Repaint and upload-source (SPEC.md sec 4/7
     });
   });
 
-
   it.each(["success", "failure"] as const)(
     "ignores an earlier upload's late %s when choosing a Cover source",
     async (outcome) => {
@@ -250,7 +249,8 @@ describe("Studio loop: Generate/Cover/Repaint and upload-source (SPEC.md sec 4/7
         finish = resolve;
         fail = reject;
       });
-      const upload = vi.spyOn(api, "uploadAudio")
+      const upload = vi
+        .spyOn(api, "uploadAudio")
         .mockReturnValueOnce(first)
         .mockResolvedValueOnce({ upload_path: "uploads/new.wav" });
       try {

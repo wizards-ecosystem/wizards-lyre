@@ -47,7 +47,7 @@ def test_live_check_rejects_silent_pcm_and_accepts_measured_audio(width):
 @pytest.mark.parametrize("width", [1, 2, 3, 4])
 def test_live_check_refuses_truncated_pcm_payload(width):
     with pytest.raises(live.CheckFailed, match="truncated"):
-        live.wav_stats(pcm(width, 1, frames=4)[:-width * 2])
+        live.wav_stats(pcm(width, 1, frames=4)[: -width * 2])
 
 
 def test_live_check_refuses_quiet_24bit_pcm():

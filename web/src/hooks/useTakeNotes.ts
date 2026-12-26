@@ -24,8 +24,11 @@ export function useTakeNotes({
   const reads = useRef(new Set<{ projectId: string; ids: Set<string> }>());
 
   function beginNoteRead(projectId: string) {
-    const ids = new Set(Array.from(slots.current.values())
-      .filter((slot) => slot.projectId === projectId).map((slot) => slot.takeId));
+    const ids = new Set(
+      Array.from(slots.current.values())
+        .filter((slot) => slot.projectId === projectId)
+        .map((slot) => slot.takeId),
+    );
     const read = { projectId, ids };
     reads.current.add(read);
     return { ids, end: () => reads.current.delete(read) };
@@ -48,13 +51,21 @@ export function useTakeNotes({
         return;
       }
       delete slot.notes;
-      slot.flight = api.patchTake(slot.projectId, slot.takeId, { notes }, slot.keepalive ? { keepalive: true } : undefined)
+      slot.flight = api
+        .patchTake(
+          slot.projectId,
+          slot.takeId,
+          { notes },
+          slot.keepalive ? { keepalive: true } : undefined,
+        )
         .then(() => {})
         .catch((err: unknown) => {
           if (slot.notes === undefined) slot.notes = notes;
           throw err;
         })
-        .finally(() => { slot.flight = undefined; });
+        .finally(() => {
+          slot.flight = undefined;
+        });
       await slot.flight;
     }
   }

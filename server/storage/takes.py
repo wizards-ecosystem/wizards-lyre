@@ -96,7 +96,7 @@ def get_lora(project_id: str, lora_id: str) -> dict:
     return jsonio._read_json(path)
 
 
-def _first_available_artifact(project_id: str, take_id: str, *names: str) -> Path:
+def take_artifact_path(project_id: str, take_id: str, *names: str) -> Path:
     tdir = take_dir(project_id, take_id)
     empty = False
     for name in names:
@@ -115,11 +115,11 @@ def _first_available_artifact(project_id: str, take_id: str, *names: str) -> Pat
 
 
 def take_audio_path(project_id: str, take_id: str) -> Path:
-    return _first_available_artifact(project_id, take_id, "mix.wav", "mix.mp3")
+    return take_artifact_path(project_id, take_id, "mix.wav", "mix.mp3")
 
 
 def take_lrc_path(project_id: str, take_id: str) -> Path:
-    return _first_available_artifact(project_id, take_id, "lyrics.lrc")
+    return take_artifact_path(project_id, take_id, "lyrics.lrc")
 
 
 def discard_unfinished_take(project_id: str, take_id: str) -> None:
