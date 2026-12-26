@@ -14,6 +14,10 @@ export interface LocalDraft {
   savedAt: number;
 }
 
+class PlanConflict extends Error {
+  name = "Plan conflict";
+}
+
 const draftKey = (projectId: string) => `lyre.planDraft.${projectId}`;
 
 export function readLocalDraft(projectId: string): LocalDraft | null {
@@ -90,6 +94,7 @@ export function usePlanAutosave({
   const retryAttemptRef = useRef(0);
   const pendingSaveRef = useRef<{ projectId: string; plan: Plan } | null>(null);
   const inFlightRef = useRef(0);
+  const runningSave = useRef<typeof pendingSaveRef.current>(null);
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
   const ownedDraft = useRef<LocalDraft | null>(null);
   const conflicted = useRef<typeof pendingSaveRef.current>(null);
@@ -148,12 +153,15 @@ export function usePlanAutosave({
       // after) so a newer edit made while the request is in flight lands in
       // a fresh slot instead of being clobbered when this save resolves.
       pendingSaveRef.current = null;
+      conflicted.current = null;
+      runningSave.current = pending;
       inFlightRef.current += 1;
       try {
         setSaveState("saving");
         const saved = await api.savePlan(pending.projectId, pending.plan, {
           expectedRevision: opts.force ? null : baseRevision(pending.projectId),
         });
+        if (runningSave.current !== pending) return;
         setServerRevision(pending.projectId, saved.revision);
         retryAttemptRef.current = 0;
         setRetrying(false);
@@ -178,6 +186,7 @@ export function usePlanAutosave({
           });
         }
       } catch (err) {
+        if (runningSave.current !== pending) return;
         // Put the failed edit back so a later flush can retry it -- but
         // only if nothing newer has already claimed the slot, otherwise
         // this would overwrite (and lose) that newer edit.
@@ -219,10 +228,17 @@ export function usePlanAutosave({
       saveTimeoutRef.current = null;
     }
     cancelRetry();
-    if (pendingSaveRef.current && pendingSaveRef.current !== conflicted.current) {
-      await enqueueSave();
-    } else {
-      await lastSaveOutcomeRef.current;
+    try {
+      if (pendingSaveRef.current && pendingSaveRef.current !== conflicted.current) {
+        await enqueueSave();
+      } else {
+        await lastSaveOutcomeRef.current;
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        throw new PlanConflict("choose which plan to keep, then try again.");
+      }
+      throw err;
     }
   }
 
@@ -343,6 +359,10 @@ export function usePlanAutosave({
     cancelRetry();
     retryAttemptRef.current = 0;
     pendingSaveRef.current = null;
+    conflicted.current = null;
+    ownedDraft.current = null;
+    runningSave.current = null;
+    lastSaveOutcomeRef.current = Promise.resolve();
   }
 
   return {

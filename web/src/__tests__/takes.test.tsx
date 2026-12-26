@@ -92,6 +92,25 @@ describe("Takes pane controls", () => {
     expect(patchTakeRequests()[0].body).toEqual({ notes: "great take, keep the bridge" });
   });
 
+  it("sends the newest notes on unload while an earlier save is still waiting", async () => {
+    app = await renderOpenedProject();
+    const respond = window.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      const response = respond(url, init);
+      return init?.method === "PATCH" ? new Promise(() => {}) : response;
+    });
+    try {
+      const notes = within(takeRows()[0]).getByPlaceholderText("Notes...");
+      fireEvent.change(notes, { target: { value: "first" } });
+      await waitFor(() => expect(patchTakeRequests()).toHaveLength(1));
+      fireEvent.change(notes, { target: { value: "first and the rest" } });
+      window.dispatchEvent(new Event("pagehide"));
+      expect(patchTakeRequests()[1]?.body).toEqual({ notes: "first and the rest" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("moves the active-take indicator when 'Set active' is clicked on another take", async () => {
     app = await renderOpenedProject();
     const [firstRow, secondRow] = takeRows();

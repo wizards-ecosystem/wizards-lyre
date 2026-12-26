@@ -240,6 +240,29 @@ describe("Plan save continuity (SPEC.md sec 16.6)", () => {
     expect(app.server.state.detail.plan.caption).toBe("mine");
   });
 
+  it("explains a conflict and lets another project open after the conflicted one is deleted", async () => {
+    app = await renderOpenedProject({ takes: makeTakes(1) });
+    const { state } = app.server;
+    const other = makeProjectDetail([]);
+    state.createdDetails.set("other", {
+      ...other,
+      project: { ...other.project, id: "other", title: "Other Song" },
+    });
+    app.server.failNextPlanPuts(1, 409);
+    fireEvent.change(screen.getByLabelText("Caption"), { target: { value: "mine" } });
+    await screen.findByText("Changed elsewhere");
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    expect(
+      await screen.findByText("Plan conflict: choose which plan to keep, then try again."),
+    ).toBeTruthy();
+
+    state.projects.push({ ...state.projects[0], id: "other", title: "Other Song" });
+    fireEvent.click(screen.getByRole("button", { name: "Delete Test Song" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete project" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open Other Song" }));
+    expect(await screen.findByRole("heading", { name: "Other Song" })).toBeTruthy();
+  });
+
   it("resumes the last unsent edit after a reload when the plan has not moved on", async () => {
     const server = createMockLyreServer();
     server.state.detail = {

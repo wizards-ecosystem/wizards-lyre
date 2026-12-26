@@ -37,7 +37,14 @@ export function useTakeNotes({
   const keyFor = (projectId: string, takeId: string) => JSON.stringify([projectId, takeId]);
 
   async function flush(key: string, slot: NoteSlot, opts?: { keepalive?: boolean }): Promise<void> {
-    if (opts?.keepalive) slot.keepalive = true;
+    if (opts?.keepalive) {
+      slot.keepalive = true;
+      if (slot.flight && slot.notes !== undefined) {
+        api
+          .patchTake(slot.projectId, slot.takeId, { notes: slot.notes }, { keepalive: true })
+          .catch(() => {});
+      }
+    }
     while (slots.current.get(key) === slot) {
       if (slot.timer !== undefined) clearTimeout(slot.timer);
       slot.timer = undefined;
