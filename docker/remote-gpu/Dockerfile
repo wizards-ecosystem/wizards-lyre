@@ -58,7 +58,8 @@ RUN revision="$(tr -d '\n' < /tmp/lyre/ACE_STEP_REVISION)" \
     && rm -rf /opt/ace-step/.git \
     && uv venv --python /usr/local/bin/python3.12 /opt/venv \
     && uv sync --project /opt/ace-step --active --locked --inexact --no-dev \
-    && uv pip uninstall --python /opt/venv/bin/python gradio gradio-client \
+    && uv pip uninstall --python /opt/venv/bin/python \
+        gradio gradio-client brotli orjson \
     && uv pip install --python /opt/venv/bin/python \
         --requirement /tmp/lyre/ace-step-security.txt \
     && rm -rf /tmp/lyre

@@ -46,6 +46,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `opentelemetry-api`, Vite, jsdom and other locked web development
   packages that had published advisories.
+- The ACE-Step overlay pins patched `certifi`, `filelock`, `fsspec`,
+  `lightning` and `multidict`, and follows Lyre's own lock for `anyio`,
+  `pygments`, `python-dotenv`, `python-multipart`, `requests` and
+  `typing-extensions` instead of downgrading them. It also pins `yarl`,
+  which the pinned `aiohttp` requires above ACE-Step's version, so every
+  install resolves the same environment. `brotli` and `orjson`, which only
+  the removed Gradio UI required, are no longer installed.
 
 ## [0.3.0] - 2026-10-25
 

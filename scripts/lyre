@@ -167,8 +167,9 @@ install_dependencies() {
     uv sync --project "$ACE_DIR" --active --inexact --locked
     # Upstream pins a full demo application environment. Lyre does not use its
     # Gradio UI, and several shared versions have published fixes. Remove the
-    # unused UI and apply Lyre's exact, tested security overlay last.
-    uv pip uninstall --python "$VENV/bin/python" gradio gradio-client
+    # unused UI with the two packages only it requires, and apply Lyre's exact,
+    # tested security overlay last.
+    uv pip uninstall --python "$VENV/bin/python" gradio gradio-client brotli orjson
     uv pip install --python "$VENV/bin/python" --requirement "$ACE_SECURITY_OVERRIDES"
   )
 }
@@ -457,19 +458,24 @@ EOF
     require_source_checkout
     ensure_venv
     need_node
-    # These advisories require attacker-controlled model/checkpoint/cache files
-    # or build paths that Lyre never accepts. See docs/SECURITY_AUDIT.md for the
-    # reachability analysis and review rule. Any new advisory still fails.
+    # These advisories need inputs or entry points that Lyre never exposes:
+    # attacker-controlled model, checkpoint, cache or image files, the
+    # `transformers serve` process, or packaging paths. See
+    # docs/SECURITY_AUDIT.md for the reachability analysis and review rule.
+    # Any new advisory still fails.
     "$VENV/bin/pip-audit" --progress-spinner=off \
       --ignore-vuln PYSEC-2026-2447 \
-      --ignore-vuln PYSEC-2026-3624 \
       --ignore-vuln PYSEC-2025-217 \
       --ignore-vuln PYSEC-2026-2288 \
       --ignore-vuln PYSEC-2026-2289 \
       --ignore-vuln PYSEC-2026-2290 \
       --ignore-vuln CVE-2026-9856 \
+      --ignore-vuln PYSEC-2026-4174 \
+      --ignore-vuln CVE-2026-145808 \
+      --ignore-vuln CVE-2026-137940 \
       --ignore-vuln PYSEC-2025-49 \
       --ignore-vuln PYSEC-2026-3447 \
+      --ignore-vuln GHSA-xmj3-9gf7-h52w \
       --ignore-vuln PYSEC-2026-3804
     npm audit --audit-level=moderate --prefix "$ROOT/web"
     ;;
