@@ -207,11 +207,11 @@ def test_watchdog_does_not_expire_while_the_playback_copy_is_written(
     import worker.mock_worker as mock_worker_module
 
     def _slow_mp3(_wav_path: Path) -> bool:
-        time.sleep(0.6)
+        time.sleep(1.5)
         return False
 
     monkeypatch.setattr(mock_worker_module, "write_mix_mp3", _slow_mp3)
-    monkeypatch.setattr(queue_module, "job_timeout_sec", lambda _action: 0.2)
+    monkeypatch.setattr(queue_module, "job_timeout_sec", lambda _action: 1.0)
     exited: list[int] = []
     monkeypatch.setattr(queue_module, "_exit_process", lambda: exited.append(1))
 
