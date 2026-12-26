@@ -24,15 +24,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its job reads as done.
 - Repeating a request with the same `submission_id` returns the original job
   before the current plan, sources, or worker are checked again.
-- `doctor` and capabilities report a sharded checkpoint as missing when any
-  shard listed in its index is absent or empty.
+- `doctor` and capabilities report a sharded checkpoint as incomplete when
+  any shard listed in its index is absent or empty.
 - Artifact links, downloads and exports skip empty or non-regular files
-  instead of offering them.
+  instead of offering them. Artifact links answer `HEAD`, which the MCP
+  `get_artifact` tool sends.
+- A manifest's `export_url` names its take, so the download still matches after
+  another take becomes active.
+- A job held for confirmation stays held when retrying it is rejected.
 - Backup stops when it cannot read the job database to confirm that writers
   have stopped, and refuses a destination inside the projects directory.
-  Restore checks the saved API keys as well as the database.
+  Restore checks the saved API keys as well as the database, and refuses a
+  member path that leads outside the projects directory.
 - Reloading a project no longer replaces notes or plan edits that are still
   being saved.
+- Deleting a project with a plan conflict no longer blocks opening another one.
 
 ### Security
 
