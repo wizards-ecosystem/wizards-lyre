@@ -20,6 +20,14 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    # typescript-eslint 8 supports TypeScript below 6.1, and jsdom 29 and later
+    # need a newer Node than web/package.json allows. Remove each boundary when
+    # that changes.
+    ignore:
+      - dependency-name: typescript
+        versions: [">=6.1"]
+      - dependency-name: jsdom
+        versions: [">=29"]
     groups:
       web-production:
         dependency-type: production
