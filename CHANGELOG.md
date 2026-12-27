@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-26
+
 ### Changed
 
 - Listening is the maintainer's own user testing instead of a release gate,
@@ -16,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The draft is dropped only after the saved plan has loaded.
 - Capabilities credit a profile only for a completed render on the configured
   backend, so a mock render no longer reads as validated.
+- The waveform runs on wavesurfer.js 8.
+- `mix.mp3` is encoded by the bundled FFmpeg 9.0.2 (imageio-ffmpeg 0.8.2),
+  whose Linux build needs glibc 2.28 or newer.
 
 ### Fixed
 
@@ -44,8 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Updated `opentelemetry-api`, Vite, jsdom and other locked web development
-  packages that had published advisories.
+- Updated `filelock`, `msgpack`, `opentelemetry-api`, Vite, jsdom and other
+  locked packages that had published advisories.
 - The ACE-Step overlay pins patched `certifi`, `filelock`, `fsspec`,
   `lightning` and `multidict`, and follows Lyre's own lock for `anyio`,
   `pygments`, `python-dotenv`, `python-multipart`, `requests` and
@@ -380,7 +385,8 @@ are recorded because they shaped the code a contributor will read.
 - GitHub Actions dependencies are pinned to verified full commit SHAs and kept
   current by Dependabot.
 
-[Unreleased]: https://github.com/wizards-ecosystem/wizards-lyre/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/wizards-ecosystem/wizards-lyre/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/wizards-ecosystem/wizards-lyre/releases/tag/v0.3.1
 [0.3.0]: https://github.com/wizards-ecosystem/wizards-lyre/releases/tag/v0.3.0
 [0.2.0]: https://github.com/wizards-ecosystem/wizards-lyre/releases/tag/v0.2.0
 [0.1.0]: https://github.com/wizards-ecosystem/wizards-lyre/releases/tag/v0.1.0
