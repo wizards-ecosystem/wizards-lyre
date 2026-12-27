@@ -13,9 +13,10 @@ import hashlib
 import subprocess
 import wave
 from functools import lru_cache
-from importlib import metadata
 from pathlib import Path
 from typing import Any
+
+from server import __version__
 
 _ROOT = Path(__file__).resolve().parents[2]
 _CHUNK = 1024 * 1024
@@ -62,12 +63,8 @@ def describe_file(path: Path) -> dict[str, Any]:
     return info
 
 
-@lru_cache(maxsize=1)
 def app_version() -> str:
-    try:
-        return metadata.version("wizards-lyre")
-    except metadata.PackageNotFoundError:
-        return "unknown"
+    return __version__
 
 
 @lru_cache(maxsize=1)

@@ -14,6 +14,7 @@ from mcp.server.mcpserver.exceptions import ResourceNotFoundError, ToolError
 from mcp_types import CallToolResult
 from pydantic import Field
 
+from server import __version__
 from server.mcp import service
 from server.mcp.results import (
     ArtifactResult,
@@ -56,7 +57,7 @@ def _server() -> MCPServer:
         built = MCPServer(
             name="lyre",
             title="The Wizard's Lyre",
-            version="0.3.1",
+            version=__version__,
             instructions=_INSTRUCTIONS,
             log_level="WARNING",
             subscriptions=False,

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Takes, exports and backups record the running Lyre version. An installed
+  Lyre recorded `unknown`, because the version was read from package metadata
+  that `./scripts/lyre install` does not create.
+
 ## [0.3.1] - 2026-12-26
 
 ### Changed

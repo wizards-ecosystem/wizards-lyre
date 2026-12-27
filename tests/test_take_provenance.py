@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import tomllib
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from server import storage
-from server.generation import artifacts
 from tests.helpers import wait_for_job
 
 
@@ -51,7 +52,9 @@ def test_a_take_records_requested_and_actual_values(client: TestClient) -> None:
     assert prov["brief"]["content_hash"].startswith("sha256:")
     assert prov["model"]["checkpoint"] == "acestep-v15-turbo"
     assert prov["model"]["backend"] == "mock"
-    assert prov["app"]["version"] == artifacts.app_version()
+    pyproject = Path(__file__).parents[1] / "pyproject.toml"
+    project = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]
+    assert prov["app"]["version"] == project["version"]
     stamps = prov["timestamps"]
     assert stamps["submitted_at"] <= stamps["started_at"] <= stamps["committed_at"]
     # Each stage the worker went through has its start time (SPEC.md sec 16.8).

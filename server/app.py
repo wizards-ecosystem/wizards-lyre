@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from server import capabilities, config, creation, jobs, storage
+from server import __version__, capabilities, config, creation, jobs, storage
 from server.generation.presets import PresetNotFound
 from server.mcp.http import gateway as mcp_gateway
 from server.mcp.http import mcp_lifespan
@@ -51,7 +51,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
         await asyncio.to_thread(remote_gpu.on_shutdown)
 
 
-app = FastAPI(title="The Wizard's Lyre", version="0.3.1", lifespan=_lifespan)
+app = FastAPI(title="The Wizard's Lyre", version=__version__, lifespan=_lifespan)
 
 
 class _MaxRequestBodyMiddleware:

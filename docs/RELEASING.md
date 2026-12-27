@@ -9,8 +9,8 @@ is the authority on whether a version has shipped.
 
 - Confirm the change is within [SPEC.md](../SPEC.md) and all work for the target
   phase is complete.
-- Choose the SemVer version and update it in `pyproject.toml` and
-  `web/package.json`.
+- Choose the SemVer version and update it in `pyproject.toml`,
+  `server/__init__.py`, `web/package.json` and `CITATION.cff`.
 - Move the relevant changelog entries from `Unreleased` to a dated version.
 - Confirm [ACE_STEP_REVISION](../ACE_STEP_REVISION) is intentional. After any
   revision change, run the upstream signature conformance test on the GPU

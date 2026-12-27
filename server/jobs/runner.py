@@ -328,6 +328,12 @@ def _describe_take_files(directory: Path) -> dict[str, Any]:
     return files
 
 
+def _submitted_version(submission: dict[str, Any]) -> str | None:
+    """The version frozen into the job. Lyre 0.3.0 and 0.3.1 froze `unknown`."""
+    version = submission.get("app_version")
+    return None if version == "unknown" else version
+
+
 def _complete_provenance(
     meta: dict[str, Any],
     *,
@@ -380,7 +386,7 @@ def _complete_provenance(
             "backend": os.environ.get("LYRE_WORKER", "acestep"),
         },
         "app": {
-            "version": submission.get("app_version") or artifacts.app_version(),
+            "version": _submitted_version(submission) or artifacts.app_version(),
             "revision": submission.get("app_revision"),
         },
         "timestamps": {
