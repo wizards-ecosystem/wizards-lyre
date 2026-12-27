@@ -178,6 +178,7 @@ hourly rate, and rents one only when you press Start.
 | [Governance](GOVERNANCE.md) | Maintainer responsibilities, decisions, and repository authority |
 | [Support](SUPPORT.md) | Where to ask for help and what diagnostics to include |
 | [Release guide](docs/RELEASING.md) | Reproducible, security, browser, and GPU release gates |
+| [0.3.2 release notes](docs/releases/0.3.2.md) | Patch: takes, exports and backups record the Lyre version that made them |
 | [0.3.1 release notes](docs/releases/0.3.1.md) | Maintenance: job, export and backup fixes, updated dependencies, and its verification |
 | [0.3.0 release notes](docs/releases/0.3.0.md) | Bounded completion: creation contract, durable jobs, provenance, and its verification |
 | [0.2.0 release notes](docs/releases/0.2.0.md) | The Remote GPU lane, its live Runpod verification, and what changed |
