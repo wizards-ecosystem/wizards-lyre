@@ -24,6 +24,9 @@ alongside setup and the test loop.
   source default at `127.0.0.1`.
   No cloud deploy of Lyre itself. Docker only for the Remote GPU host image
   (`docker/remote-gpu/Dockerfile`).
+- The release workflows publish the Remote GPU host image; never push one by
+  hand. A `permission_denied: write_package` failure means the GHCR package's
+  "Manage Actions access" no longer grants this repository Write.
 - Remote GPU code must never rent hardware except from an explicit user request
   (`POST /api/remote-gpu/session`): no timers, no start-on-launch, no
   provisioning because a job is queued. Stop terminates, never merely stops.
